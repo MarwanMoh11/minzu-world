@@ -8,8 +8,9 @@ import { canvasTex, rnd } from '../../kit/geo.js';
 
 export const T = { PLAIN: 0, BRICK: 1, TILE: 2, LATTICE: 3, CARVED: 4, WOOD: 5, PAVE: 6, PLASTER: 7, GLOW: 11 };
 export const COL = {
-  brick: '#8C8C88', brickD: '#77777a', earth: '#b49a74', plaster: '#d9d2c4',
-  tile: '#6c7075', glaze: '#5E7D6E', glazeD: '#4b6a5c', ridge: '#3e4a46',
+  // wave 4: warmer grey brick (Ningxia 青砖 reads warm in low sun) and a clearer green glaze on the mosque tiles (research/hui: grey brick + grey tile)
+  brick: '#948d84', brickD: '#7b746c', earth: '#b8996e', plaster: '#ddd3c1',
+  tile: '#646a70', glaze: '#4f8a6c', glazeD: '#3d6e57', ridge: '#36443f',
   timber: '#7A3B2E', timberD: '#4f2a20', door: '#6a3024', paper: '#efe0bb',
   teal: '#2f6a63', blue: '#2d4f7a', gold: '#D9A441', stone: '#a9a69c', pave: '#c3beb2', sand: '#D8C08E', white: '#F5F3EE',
 };

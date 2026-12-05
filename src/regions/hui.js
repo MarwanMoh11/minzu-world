@@ -172,7 +172,7 @@ export async function create(ctx) {
   add('m', 0, -14.2, 33.2, PI * 0.85, 'chaquan', 'chaquan', { ph: 0 }); add('m', 2, -12.4, 33.6, PI * 0.85, 'chaquan', 'chaquan', { ph: 0, phone: desk });
   add('m', 1, 0, -2.6, PI / 2, 'walk', 'mosque', { walk: null, phone: desk, xwalk: true });
   const list = M.filter((p) => p.phone);
-  const crowd = kit.crowd.createCrowd({ members: list.map((p) => p.m), anims: { sing: SING, chaquan: CHAQUAN }, seed: 31, castShadow: desk });
+  const crowd = kit.crowd.createCrowd({ members: list.map((p) => p.m), anims: { sing: SING, chaquan: CHAQUAN }, seed: 31, castShadow: desk, seg: MOBILE ? 4 : undefined }); // phones: lite seg-4 bodies (heroes carry the close-up detail)
   crowd.mesh.name = 'hui-crowd';
   crowd.mesh.userData.hotspotFor = (i) => (list[i] ? list[i].key : 'fushi');
   detail.add(crowd.mesh);
@@ -207,6 +207,14 @@ export async function create(ctx) {
   const kp = person('m', 1, 'hui-kouxian-rig'); kRoot.add(kp.mesh); detail.add(kRoot);
   if (desk) { const kx = kit.props.asMesh(kit.props.instrument('kouxian')); kx.rotation.set(0, 0, PI / 2); kp.hands.L.add(kx); own.push(kx.geometry); }
   rigs.push(kouxianAnimator(kit, kp));
+  // tap proxies (invisible: no draw call, still raycast) round two small props, so the merged buildings behind them don't take the
+  // tap now that crowd people pick by their slim body (they used to cover these props with their bloated bind-pose union)
+  const ghost = new THREE.MeshBasicMaterial({ visible: false }); own.push(ghost);
+  const tapBox = (parent, w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d); own.push(g); const m = new THREE.Mesh(g, ghost); m.position.set(x, y, z); parent.add(m); };
+  tapBox(kRoot, 1.6, 1.5, 1.6, 0, 0.75, 0);                                     // 口弦 player on the bench → 花儿
+  tapBox(youM, 2.4, 1.4, 1.6, 12.25, hl(12.25, -4.4) + 0.7, -4.4);              // 油香 table + the two people at it
+  for (const s of [-1, 1]) tapBox(panelsM, 0.3, 2.4, 2.2, 8.35, hl(9, -8) + 1.7, -8 + s * 3.33); // the two 砖雕 panels (thin quads)
+  reeds.mesh.userData.hotspot = 'ningxia'; // pond reeds: landscape card (were taptest misses)
 
   // steam over the noodle pots (one Points)
   const steam = kit.fx.steam({ count: MOBILE ? 14 : 24 });
@@ -225,8 +233,8 @@ export async function create(ctx) {
     { key: 'guanniu', target: bullRoot, offset: V(1.2, 1.1, 0), radius: 3.2, view: [0.4, 0.4, 1] },
     { key: 'mosque', target: mosqueM, offset: V(-18, my + 5, -8), radius: 14, view: [1, 0.6, 0.45] },
     { key: 'bangke', target: pavM, offset: V(-4, my + 8.5, -8), radius: 9.5, view: [1, 0.25, 0.55] },
-    { key: 'zhuandiao', target: panelsM, offset: V(8.3, gy + 1.8, -8), radius: 4.5, view: [1, 0.15, 0.3] },
-    { key: 'youxiang', target: youM, offset: V(12.25, hl(12.25, -4.4) + 0.85, -4.4), radius: 1.3, view: [1, 0.55, 0.35] },
+    { key: 'zhuandiao', target: panelsM, offset: V(8.3, gy + 1.75, -8 + 3.33), radius: 2.2, view: [1, 0.15, 0.3] }, // north panel (the old centre was the open gate)
+    { key: 'youxiang', target: youM, offset: V(12.25, hl(12.25, -4.4) + 0.85, -4.4), radius: 1.3, view: [-0.5, 0.55, 1] }, // from the lane (east side = behind the home's yard wall)
     { key: 'gaiwan', target: teaM, offset: V(22.45, homeY + 0.75, 15.6), radius: 1.0, view: [-1, 0.8, -0.2] },
     { key: 'sanzi', target: sanziM, offset: V(22.05, homeY + 0.78, 15.45), radius: 0.6, view: [-1, 0.9, -0.3] },
     { key: 'ningxia', target: fieldsM, offset: V(36, hl(36, 12), 12), radius: 12, view: [-0.6, 0.5, 1] },

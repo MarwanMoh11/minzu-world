@@ -63,7 +63,7 @@ body.mode-ceremony #title, body.mode-compare #title { opacity: 0; }
   opacity: 0; visibility: hidden; transition: opacity .45s ease, transform .55s var(--ease), visibility .55s; }
 #card { right: 28px; top: 50%; width: min(400px, calc(100vw - 32px)); max-height: calc(100dvh - 140px); transform: translate(30px, -50%); }
 #card.open { opacity: 1; visibility: visible; transform: translate(0, -50%); }
-#card.dragging, #travel.dragging { transition: none; }
+#card.dragging, #travel.dragging, body.resizing #card, body.resizing #travel, body.resizing #tour-bar { transition: none; }
 .card-grip { display: none; }
 .card-body, .tr-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 22px 30px 26px; scrollbar-width: thin; scrollbar-color: rgba(217, 164, 65, .5) transparent; }
 .card-x { position: absolute; z-index: 2; top: 8px; left: 8px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; touch-action: manipulation; }
@@ -245,3 +245,22 @@ body.mode-x #mode-x { opacity: 1; pointer-events: auto; }
   #skip { bottom: max(12px, env(safe-area-inset-bottom)); }
   #banner { top: max(10px, env(safe-area-inset-top)); }
 }
+
+/* W4 AUDIO-ENGINE: culture music "now playing" strip inside the card (engine/ui.js creates it, features/music.js fills it) */
+#card .play { margin-top: 16px; padding: 10px 12px 12px; border-radius: 14px; background: rgba(14, 33, 64, .55); border: 1px solid rgba(217, 164, 65, .35); }
+#card .play[hidden] { display: none; }
+#card .play-row { display: flex; align-items: center; gap: 12px; }
+#card .play-btn { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--gold); color: var(--navy); display: grid; place-items: center; }
+#card .play-btn svg { width: 20px; height: 20px; fill: currentColor; }
+#card .play.loading .play-btn { opacity: .6; }
+#card .play-meta { flex: 1; min-width: 0; line-height: 1.35; }
+#card .play-now { font-size: 11px; opacity: .7; display: none; }
+#card .play.playing .play-now { display: block; }
+#card .play-zh { font-family: var(--sans); font-size: 15px; font-weight: 500; }
+#card .play-py { font-family: var(--py); font-size: 12px; color: var(--gold); letter-spacing: .04em; }
+#card .play-ar { font-size: 13px; text-align: right; }
+#card .play-zh:empty, #card .play-py:empty, #card .play-ar:empty { display: none; }
+#card .play-src { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; color: var(--gold); text-decoration: none; padding: 6px 4px; min-height: 44px; justify-content: center; }
+#card .play-src[hidden] { display: none; }
+#card .play-bar { margin-top: 10px; height: 3px; border-radius: 2px; background: rgba(246, 240, 228, .18); overflow: hidden; }
+#card .play-bar i { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }

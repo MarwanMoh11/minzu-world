@@ -40,6 +40,7 @@ export function createTraveller(app) {
     p.mesh.frustumCulled = false;
     p.mesh.visible = false;
     T.add(p.mesh);
+    if (app.regions.addBlobs) app.regions.addBlobs(p.mesh); // tier-0 blob shadow (rig cached for the session)
     const r = { id, p, u: d.uniforms, food: null, foodKey: null, khata: null };
     const tc = id !== 'neutral' && app.regions.content(id).TRAVELLER;
     const fk = tc && tc.food && tc.food.key;

@@ -328,14 +328,16 @@ function terrainMaterial(splatTex, ext, low, offset) {
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uBio: { value: bio }, uPal: { value: pal }, uWild: { value: wildPal }, uSplat: { value: splatTex }, uExt: { value: ext }, uNightT: U.night, uPlazaR: { value: MARKET.plazaR } });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aTag; varying vec3 vWP; varying vec3 vWN; varying vec4 vTag;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normal; vTag = aTag;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aTag; attribute vec2 aAo; varying vec3 vWP; varying vec3 vWN; varying vec4 vTag; varying vec2 vAo;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normal; vTag = aTag; vAo = aAo;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying highp vec3 vWP; varying vec3 vWN; varying vec4 vTag;
+        varying highp vec3 vWP; varying vec3 vWN; varying vec4 vTag; varying vec2 vAo;
         uniform vec4 uBio[7]; uniform vec3 uPal[21]; uniform vec3 uWild[3]; uniform sampler2D uSplat; uniform float uExt; uniform float uNightT; uniform float uPlazaR;
         ${GLSL_NOISE}`)
       .replace('void main() {', low ? 'void main() {\n  precision mediump float;' : 'void main() {')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.6, 0.3) * (uNightT * vAo.y * 0.17); // warm village-light pools at night`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           highp vec2 p = vWP.xz;
@@ -378,6 +380,8 @@ function terrainMaterial(splatTex, ext, low, offset) {
           // altitude snow (peaks / outer ring)
           float sn = smoothstep(vTag.z - 8.0, vTag.z + 6.0, vWP.y + (n2 - 0.5) * 14.0) * (1.0 - rock * 0.45);
           col = mix(col, vec3(0.94, 0.96, 1.0), sn);
+          // baked cavity AO (banks, road cuts, valley floors darker; crests a touch lighter) — per vertex, free
+          col *= mix(vAo.x, 1.0, sn * 0.6);
           diffuseColor.rgb = col;
         }`);
   };
@@ -397,13 +401,18 @@ function biomeColor(x, z, out) { // JS twin of the desktop per-fragment biome mi
   add(PALC.wild, Math.max(0, 1 - ws), 0.55);
   return out.setRGB(r / ws, g / ws, b / ws);
 }
-function finish(geo, P, low) {
-  // finite-difference normals from heightAt (identical on base + discs → no seam) + tags
-  const n = P.count, N = new Float32Array(n * 3), T = new Float32Array(n * 4), tag = [0, 0, 0, 0], e = low ? 1.5 : 1.0;
+function finish(geo, P, low, H = null) {
+  // finite-difference normals from heightAt (identical on base + discs → no seam) + tags + cavity AO (laplacian of the same samples)
+  const n = P.count, N = new Float32Array(n * 3), T = new Float32Array(n * 4), A = new Float32Array(n * 2), tag = [0, 0, 0, 0], e = low ? 1.5 : 1.0;
   const Cc = low ? new Float32Array(n * 3) : null;
   for (let i = 0; i < n; i++) {
     const x = P.getX(i), z = P.getZ(i);
-    const hx = heightAt(x - e, z) - heightAt(x + e, z), hz = heightAt(x, z - e) - heightAt(x, z + e);
+    const ha = heightAt(x - e, z), hb = heightAt(x + e, z), hc = heightAt(x, z - e), hd = heightAt(x, z + e);
+    const hx = ha - hb, hz = hc - hd, lap = (ha + hb + hc + hd - 4 * (H ? H[i] : P.getY(i))) / (e * e);
+    A[i * 2] = Math.min(1.04, Math.max(0.7, 1 - lap * 0.55));
+    let lit = 1 - ss(MARKET.plazaR - 2, MARKET.plazaR + 16, Math.hypot(x, z)); // market lanterns
+    for (const g of RG) if (g.id !== 'market') lit = Math.max(lit, 0.75 * (1 - ss(g.R * 0.15, g.R * 0.6, Math.hypot(x - g.cx, z - g.cz))));
+    A[i * 2 + 1] = lit;
     const l = Math.hypot(hx, 2 * e, hz);
     N[i * 3] = hx / l; N[i * 3 + 1] = (2 * e) / l; N[i * 3 + 2] = hz / l;
     vertexTag(x, z, tag); T.set(tag, i * 4);
@@ -412,23 +421,33 @@ function finish(geo, P, low) {
   if (Cc) geo.setAttribute('color', new THREE.BufferAttribute(Cc, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
   geo.setAttribute('aTag', new THREE.BufferAttribute(T, 4));
+  geo.setAttribute('aAo', new THREE.BufferAttribute(A, 2));
   geo.computeBoundingSphere();
   return geo;
 }
 function baseGeometry(seg, low) {
   const geo = new THREE.PlaneGeometry(2, 2, seg, seg); geo.rotateX(-Math.PI / 2);
-  const P = geo.attributes.position, E = WORLD.extent;
+  const P = geo.attributes.position, E = WORLD.extent, H = new Float32Array(P.count), under = new Int8Array(P.count).fill(-1);
   const map = (u) => E * u * (0.22 + 0.78 * u * u);
   for (let i = 0; i < P.count; i++) {
     const x = map(P.getX(i)), z = map(P.getZ(i));
-    let y = heightAt(x, z);
-    for (const g of RG) { // sink under the region discs (discs render on top)
+    let y = heightAt(x, z); H[i] = y;
+    RG.forEach((g, gi) => { // sink under the region discs (discs render on top)
       const Rd = g.R + 0.6 * g.blend, d = Math.hypot(x - g.cx, z - g.cz);
       if (d < Rd) y -= 3 * (1 - ss(Rd - 8, Rd - 3, d));
-    }
+      if (d < Rd - 10) under[i] = gi;
+    });
     P.setXYZ(i, x, y, z);
   }
-  return finish(geo, P, low);
+  // drop triangles fully hidden under one disc (~⅓ of the base grid sits under the content discs): fewer tris, less overdraw
+  const src = geo.index.array, keep = [];
+  for (let t = 0; t < src.length; t += 3) {
+    const a = src[t], b = src[t + 1], c = src[t + 2];
+    if (under[a] >= 0 && under[a] === under[b] && under[a] === under[c]) continue;
+    keep.push(a, b, c);
+  }
+  geo.setIndex(keep);
+  return finish(geo, P, low, H);
 }
 function discGeometry(g, K, S, low) {
   const Rd = g.R + 0.6 * g.blend, pos = [], idx = [];
@@ -449,6 +468,67 @@ function discGeometry(g, K, S, low) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   return finish(geo, geo.attributes.position, low);
+}
+
+// ---------------------------------------------------------------- blob shadows (tier 0 has no shadow map)
+/** One instanced soft dark disc per tracked thing (≤ max, nearest to the camera first come): 1 draw call total.
+ *  track(obj, r, onGround)  → Object3D (a rig's root bone / hero / horse): blob under its world origin; onGround = obj sits on
+ *                             the ground (else, e.g. a hip bone, only x/z are used and y just rejects riders / jumps)
+ *  trackInstances(mesh, r)  → InstancedMesh (crowds): one blob per live instance (reads instanceMatrix translations)
+ *  untrackTree(root)        → drop every source inside root (region dispose). update(camera) per frame; setOn(bool). */
+export function createBlobs(max = 96) {
+  const geo = new THREE.PlaneGeometry(2, 2); geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uNight: U.night }, transparent: true, depthWrite: false, fog: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+    vertexShader: /* glsl */`varying vec2 vQ; void main() { vQ = position.xz; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`precision mediump float; uniform float uNight; varying vec2 vQ;
+      void main() { float d = dot(vQ, vQ); float a = (1.0 - smoothstep(0.08, 1.0, d)) * (1.0 - smoothstep(0.0, 1.0, d) * 0.35); gl_FragColor = vec4(0.04, 0.035, 0.05, a * mix(0.5, 0.26, uNight)); }`,
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, max);
+  mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 2; mesh.name = 'blob-shadows';
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const src = [], seen = new Set(), arr = mesh.instanceMatrix.array, v = new THREE.Vector3(), cam = new THREE.Vector3(), sd = new THREE.Vector2();
+  let on = true;
+  const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  const put = (x, y, z, r, useY) => {
+    if (mesh.count >= max) return;
+    const dx = x - cam.x, dz = z - cam.z; if (dx * dx + dz * dz > 4900) return; // ≤ 70 m
+    const gy = heightAt(x, z); if (y - gy > (useY ? 1.2 : 1.7)) return;        // airborne / rider / tall stage: no blob
+    if (!useY) y = gy;
+    const k = mesh.count++ * 16, ox = sd.x * r * 0.18, oz = sd.y * r * 0.18;   // nudged away from the sun
+    arr[k] = r; arr[k + 5] = 1; arr[k + 10] = r * 0.9; arr[k + 12] = x + ox; arr[k + 13] = Math.max(gy, y) + 0.04; arr[k + 14] = z + oz; arr[k + 15] = 1;
+  };
+  return {
+    mesh,
+    track(obj, r = 0.45, onGround = true) { if (!obj || seen.has(obj)) return; seen.add(obj); src.push({ obj, r, inst: false, g: onGround }); },
+    trackInstances(m, r = 0.42) { if (!m || seen.has(m)) return; seen.add(m); src.push({ obj: m, r, inst: true }); },
+    untrackTree(root) {
+      for (let i = src.length - 1; i >= 0; i--) { let p = src[i].obj; while (p && p !== root) p = p.parent; if (p) { seen.delete(src[i].obj); src.splice(i, 1); } }
+    },
+    setOn(b) { on = !!b; if (!on) mesh.visible = false; },
+    get count() { return mesh.count; },
+    update(camera) {
+      mesh.count = 0;
+      if (!on || !src.length) { mesh.visible = false; return; }
+      cam.copy(camera.position);
+      sd.set(-U.sunDir.value.x, -U.sunDir.value.z); if (sd.lengthSq() > 1e-6) sd.normalize();
+      for (let i = 0; i < src.length; i++) {
+        const s = src[i], o = s.obj;
+        if (!shown(o)) continue;
+        if (!s.inst) { v.setFromMatrixPosition(o.matrixWorld); put(v.x, v.y, v.z, s.r, s.g); continue; }
+        const a = o.instanceMatrix.array, n = o.count;
+        for (let j = 0; j < n; j++) {
+          const q = j * 16, sc = Math.hypot(a[q], a[q + 1], a[q + 2]);
+          if (sc < 1e-3) continue; // hidden member (scaled to 0)
+          v.set(a[q + 12], a[q + 13], a[q + 14]).applyMatrix4(o.matrixWorld);
+          put(v.x, v.y, v.z, s.r * sc, true);
+        }
+      }
+      mesh.visible = mesh.count > 0; // no empty instanced draw call
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
 }
 
 // ---------------------------------------------------------------- splat bake (R road, G paving, B snow, A wet)
@@ -752,7 +832,7 @@ export function createWorld({ MOBILE, HIGH }) {
   base.receiveShadow = true; base.name = 'terrain-base';
   const terrain = [base];
   group.add(base);
-  for (const g of RG) {
+  for (const g of RG) { // separate discs: per-disc frustum culling beats merging (measured: merged = +22k tris, ±0 calls)
     const m = new THREE.Mesh(discGeometry(g, HIGH ? 96 : 40, HIGH ? 192 : 80, low), discMat);
     m.receiveShadow = true; m.name = 'terrain-' + g.id; m.renderOrder = -1;
     terrain.push(m); group.add(m);

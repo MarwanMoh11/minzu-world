@@ -196,6 +196,8 @@ export async function create(ctx) {
     const px = 36 + 0.907 * s - 0.42 * off, pz = 14 + 0.42 * s + 0.907 * off;
     if (px > 45.5 && !camClear(px, pz)) pts.push({ x: px, z: pz, s: 0.85 + RT() * 0.25 });
   }
+  // golden-ratio order: tier caps (setCount keeps the first n) thin the windbreak evenly instead of cutting an arc out of it
+  pts.forEach((p, i) => { p.k = (i * 0.618034) % 1; }); pts.sort((a, b) => a.k - b.k);
   const poplars = kit.cover.createTrees({ kind: 'poplar', points: pts, heightAt: hl, low: MOBILE, castShadow: !MOBILE, seed: 9 });
   poplars.mesh.userData.hotspot = 'home'; group.add(poplars.mesh);
   const FRUIT = [[-29, -21.5, 'mosque'], [-21, -21.5, 'mosque'], [-25, -30.5, 'mosque'], [-17, -30.5, 'mosque'],
@@ -211,7 +213,8 @@ export async function create(ctx) {
   const pomFruit = VB.mesh(folMat, false, false); if (pomFruit) { pomFruit.userData.hotspot = 'pomegranate'; detail.add(pomFruit); }
   const willows = kit.cover.createTrees({ kind: 'willow', points: [{ x: -14.5, z: 24, s: 0.9 }, { x: -6, z: 29.5, s: 0.8 }], heightAt: hl, low: MOBILE, seed: 14 });
   willows.mesh.userData.hotspot = 'karez'; group.add(willows.mesh);
-  const grassN = Math.round((MOBILE ? 1800 : 6000) * (ctx.tier === 0 ? 0.6 : 1));
+  const GK0 = MOBILE ? 0.45 : 0.6;   // tier-0 grass share (phones: −1.3k tris, PERF-REGIONS-A)
+  const grassN = Math.round((MOBILE ? 1800 : 6000) * (ctx.tier === 0 ? GK0 : 1));
   const grass = kit.cover.createGrass({
     center: { x: -14, z: -4 }, r: 38, count: grassN, colors: ['#3f5a22', '#b9b46a'], height: [0.35, 0.8], heightAt: hl, seed: 21,
     mask: (x, z) => { const dp = Math.hypot(x + 8, z - 22); if (dp > 6.3 && dp < 9.5) return true; return x > -30.5 && x < -13.5 && z > -39.5 && z < -12.5 && Math.abs(z + 26) > 1.9; },
@@ -330,8 +333,8 @@ export async function create(ctx) {
   const nCrowd = members.length;
   const applyTier = (t) => {
     crowd.setVisibleCount(t === 0 && MOBILE ? Math.min(nCrowd, 12) : nCrowd);
-    poplars.setCount(t === 0 && MOBILE ? Math.round(pts.length * 0.75) : pts.length);
-    grass.setCount(Math.round(grassN * (t === 0 ? 0.6 : 1) / (ctx.tier === 0 ? 0.6 : 1)));
+    poplars.setCount(t === 0 && MOBILE ? Math.round(pts.length * 0.62) : pts.length);
+    grass.setCount(Math.round(grassN * (t === 0 ? GK0 : 1) / (ctx.tier === 0 ? GK0 : 1)));
   };
   ctx.onTier(applyTier);
   applyTier(ctx.tier); // phones boot at tier 0 (PLAN §3.1): apply the caps now, not only on a later tier change

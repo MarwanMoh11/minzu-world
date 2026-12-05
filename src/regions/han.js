@@ -219,7 +219,7 @@ export async function create(ctx) {
   await ctx.idle();
 
   // ---------------- lanterns (instanced, glow at night)
-  const lgeo = HB.lanternGeo(), lanterns = new THREE.InstancedMesh(lgeo, kit.props.lanternMat(), out.lanterns.length);
+  const lgeo = HB.lanternGeo(low), lanterns = new THREE.InstancedMesh(lgeo, kit.props.lanternMat(), out.lanterns.length);
   const _o = new THREE.Object3D(), LR = rnd(4);
   out.lanterns.forEach(([x, y, z], i) => { _o.position.set(x, y, z); _o.rotation.set(0, LR() * 6, 0); _o.scale.setScalar(0.95 + LR() * 0.25); _o.updateMatrix(); lanterns.setMatrixAt(i, _o.matrix); });
   lanterns.computeBoundingSphere(); lanterns.name = 'han-lanterns'; lanterns.userData.hotspot = 'lantern';
@@ -235,9 +235,11 @@ export async function create(ctx) {
   for (const [x, z] of [[62, 34], [64, 44], [58, 56], [10, 62], [18, 66], [48, 66], [-8, 40], [-14, 32], [-22, 44], [34, -30], [58, -34], [56, -50], [36, -52], [40, -34], [-62, -40], [-58, -54], [-20, -60], [-14, -50], [60, 2], [-50, 24], [-40, 30]])
     if (Math.hypot(x, z) < 72) fruit.push({ x: x + (R() - 0.5) * 3, z: z + (R() - 0.5) * 3, s: 0.8 + R() * 0.4 });
   fruit.push({ x: hx + 2.5, z: hz - 1.8, s: 1.0 });
-  const willows = kit.cover.createTrees({ kind: 'willow', points: low ? wil.filter((_, i) => i % 3 !== 2) : wil, heightAt: hl, low, seed: 5 });
+  const willows = kit.cover.createTrees({ kind: 'willow', points: wil, heightAt: hl, low, seed: 5 });   // phones keep every canal willow (instanced: tris only)
   const fruits = kit.cover.createTrees({ kind: 'fruit', points: fruit, heightAt: hl, low, seed: 9 });
-  willows.mesh.userData.hotspot = 'shuixiang'; fruits.mesh.userData.hotspot = 'paddy';
+  willows.mesh.userData.hotspot = 'shuixiang';
+  { const [sx, , sz] = L.compare.sport; willows.mesh.userData.hotspotFor = (i) => (wil[i] && Math.hypot(wil[i].x - sx, wil[i].z - sz) < 7 ? 'taiji' : 'shuixiang'); }   // crowns over the tai chi group
+  fruits.mesh.userData.hotspot = 'paddy';
   group.add(willows.mesh); detail.add(fruits.mesh);
   await ctx.idle();
 
@@ -254,6 +256,18 @@ export async function create(ctx) {
   }
   // young seedlings on the top step where the farmer works
   for (let lz = 11; lz < 18; lz += 1.0) for (let lx = -22; lx < -6; lx += 1.9) { const [x, z] = toW(lx, lz); riceT.push({ x, y: hl(x, z), z, ry: pf.rot, sx: 1, sy: 0.45, sz: 1 }); }
+  // foreground plots under the travel-menu camera (homeView looked down on an empty lawn): rice rows split by a bund path,
+  // same instanced mesh (no extra draw call); rows run across the view, clear of houses
+  for (const hv of [L.homeView.posP, L.homeView.pos]) {
+    const vx = L.homeView.tgt[0] - hv[0], vz = L.homeView.tgt[2] - hv[2], vl = Math.hypot(vx, vz), ux = vx / vl, uz = vz / vl, ry = Math.atan2(-ux, -uz);
+    for (let d = 15; d < 29; d += rowGap) for (let lat = -7.5; lat < 7.5; lat += segL + 0.15) {
+      if (Math.abs(lat + segL / 2) < 0.9) continue;
+      const x = hv[0] + ux * d - uz * lat, z = hv[2] + uz * d + ux * lat;
+      if (Math.hypot(x, z) > 72 || Lay.houses.some((h) => Math.hypot(x - h.x, z - h.z) < Math.max(h.w, h.d) / 2 + 1.2)) continue;
+      if (riceT.some((q) => Math.abs(q.x - x) < 0.5 && Math.abs(q.z - z) < 0.5)) continue;
+      riceT.push({ x, y: hl(x, z), z, ry: ry + (R() - 0.5) * 0.05, s: 0.9 + R() * 0.2 });
+    }
+  }
   const rice = kit.geo.instanced(HB.riceGeo(segL, low ? 6 : 5), kit.mat.foliage({ vertexColors: true }), riceT, { receiveShadow: false });
   rice.userData.hotspot = 'paddy'; rice.name = 'han-rice'; rice.frustumCulled = true;
   detail.add(rice);
@@ -348,8 +362,32 @@ export async function create(ctx) {
 
   // ---------------- focus objects for wide hotspots (framing centres)
   const focus = (name, x, y, z) => { const o = new THREE.Object3D(); o.name = name; o.position.set(x, y, z); group.add(o); return o; };
-  const fShui = focus('han-f-shuixiang', 2, y0 + 2.5, -3), fLan = focus('han-f-lantern', 12.5, y0 + 4.2, 14), fPad = focus('han-f-paddy', ...(() => { const [x, z] = toW(-10, 10); return [x, hl(x, z) + 1, z]; })());
-  const fCou = focus('han-f-chunlian', ...(out.doors[0] || [13.3, y0 + 1.4, 21.2]));
+  const fShui = focus('han-f-shuixiang', 2, y0 + 2.5, -3), fLan = focus('han-f-lantern', 12.5, y0 + 3.75, 10.5), fPad = focus('han-f-paddy', ...(() => { const [x, z] = toW(-10, 10); return [x, hl(x, z) + 1, z]; })());
+  // chunlian: the couplet door with the most open street in front (the card camera must not sit inside the opposite house)
+  let cI = 0, cBest = -1e9;
+  // (the whole sight line 1.5–8 m out: houses and tree crowns, e.g. a canal willow right in front used to steal the tap)
+  (out.doorN || []).forEach((n, i) => {
+    const d = out.doors[i]; let clear = 1e9, own = null, od = 1e9;
+    for (const h of Lay.houses) { const q = Math.hypot(d[0] - h.x, d[2] - h.z); if (q < od) { od = q; own = h; } } // the door's own house
+    for (let k = 1.5; k <= 8; k += 1.3) {
+      const fx = d[0] + n[0] * k, fz = d[2] + n[2] * k;
+      for (const h of Lay.houses) if (h !== own) clear = Math.min(clear, Math.hypot(fx - h.x, fz - h.z) - Math.max(h.w, h.d) / 2);
+      for (const tr of wil) clear = Math.min(clear, Math.hypot(fx - tr.x, fz - tr.z) - 2.8 * tr.s);
+      for (const tr of fruit) clear = Math.min(clear, Math.hypot(fx - tr.x, fz - tr.z) - 2.2 * tr.s);
+    }
+    if (clear > cBest) { cBest = clear; cI = i; }
+  });
+  const fCou = focus('han-f-chunlian', ...(out.doors[cI] || [13.3, y0 + 1.4, 21.2]));
+
+  // invisible pick proxies (material.visible = false → no draw call): the framing centres of these hotspots sit on gaps
+  // (between the lions / tai chi players, between lanterns) or on the merged town (the couplet door), so a dead-centre tap
+  // used to open 水乡
+  const PROXY = new THREE.MeshBasicMaterial({ visible: false });
+  const pick = (key, geo, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, PROXY); m.position.set(x, y, z); m.rotation.y = ry; m.userData.hotspot = key; m.name = `han-pick-${key}`; group.add(m); return m; };
+  pick('chunjie', new THREE.CylinderGeometry(2.6, 2.6, 2.0, 10), lx0, hl(lx0, lz0) + 1.0, lz0);
+  pick('taiji', new THREE.BoxGeometry(6.0, 2.0, 3.6), tx - 0.2, hl(tx, tz) + 1.0, tz + 0.4);   // players stand on an axis-aligned 3 × 2 grid
+  for (const [a, b] of ropes) { const dx = b[0] - a[0], dz = b[1] - a[1]; pick('lantern', new THREE.BoxGeometry(Math.hypot(dx, dz) - 1.2, 0.9, 0.7), (a[0] + b[0]) / 2, y0 + 3.75, (a[1] + b[1]) / 2, Math.atan2(-dz, dx)); }
+  pick('chunlian', new THREE.SphereGeometry(0.9, 8, 6), fCou.position.x, fCou.position.y, fCou.position.z);
 
   const hotspots = [
     { key: 'home', target: home, offset: v3(hx, hy + 3, hz - 1), radius: 14, view: [0.15, 0.55, 1] },
@@ -365,7 +403,7 @@ export async function create(ctx) {
     { key: 'shuixiang', target: fShui, radius: 16, view: [-0.6, 0.55, 1] },
     { key: 'lantern', target: fLan, radius: 4 },
     { key: 'paddy', target: fPad, radius: 9, view: [-0.5, 0.5, -1] },
-    { key: 'chunlian', target: fCou, radius: 2 },
+    { key: 'chunlian', target: fCou, radius: 2, ...(out.doorN ? { view: [out.doorN[cI][0], 0.35, out.doorN[cI][2]] } : {}) },
   ];
   const compareTargets = {
     home: { target: home, offset: v3(hx, hy + 3, hz - 1), radius: 14 },

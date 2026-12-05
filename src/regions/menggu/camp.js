@@ -403,6 +403,7 @@ export function create(ctx) {
   // ---------- per-frame ----------
   const tmp = new THREE.Vector3(), dir = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
   const sz = new THREE.Vector2();
+  let leadsSet = 0;
   function update(time, dt, night) {
     const t = time;
     const fl = 0.84 + 0.09 * Math.sin(t * 13.1) + 0.05 * Math.sin(t * 27.3 + 1.3) + 0.04 * Math.sin(t * 7.7 + 0.4);
@@ -416,8 +417,11 @@ export function create(ctx) {
     renderer.getDrawingBufferSize(sz);
     sparkU.uScale.value = sz.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
 
+    // phones: the tethered horse holds one grazing pose → autoCollapse (menggu.js) merges neck + tail into the static batch (−2 draw calls)
+    if (LO && leadsSet >= 3) return;
+    if (LO) leadsSet++;
     horses.forEach((h, i) => {
-      const s = h.seed;
+      const s = h.seed, t = LO ? 2.0 : time;
       // slow head bob, with an occasional long dip toward the grass
       const cyc = (t * 0.07 + s * 0.13) % 1;
       const dip = cyc > 0.62 ? Math.sin(Math.PI * (cyc - 0.62) / 0.38) : 0;

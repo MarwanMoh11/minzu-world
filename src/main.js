@@ -7,8 +7,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MARKET, WORLD, ALL_IDS, TIERS, DPR } from './contracts.js';
 import { applyI18n } from './i18n.js';
-import { U, heightAt, biomeAt, createWorld, ss, REGION_TABLE } from './engine/world.js';
-import { createSky } from './engine/sky.js';
+import { U, heightAt, biomeAt, createWorld, createBlobs } from './engine/world.js';
+import { createSky, installGrade } from './engine/sky.js';
 import { createPerf } from './engine/perf.js';
 import { createAudio } from './engine/audio.js';
 import { createCameraRig } from './engine/camera.js';
@@ -17,6 +17,7 @@ import { createPicking } from './engine/picking.js';
 import { createUI } from './engine/ui.js';
 
 applyI18n(document);
+installGrade(); // before any shader compiles
 const params = new URLSearchParams(location.search);
 const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 560 || params.get('q') === 'low';
 const HIGH = !MOBILE;
@@ -45,12 +46,16 @@ const world = createWorld({ MOBILE, HIGH });
 scene.add(world.group);
 const sky = createSky({ scene, renderer, MOBILE, HIGH, tier: perf.tier });
 sky.init(params.has('night') ? 1 : 0);
+// tier 0 has no shadow map → soft blob shadows under people / riders / heroes (1 draw call; regions register their rigs + crowds)
+const blobs = createBlobs(MOBILE ? 64 : 96);
+scene.add(blobs.mesh); blobs.setOn(perf.tier === TIERS.LOW);
 
 // ---------------------------------------------------------------- App
 const loopFns = new Set();
 const app = {
   THREE, scene, camera, renderer, params, MOBILE, HIGH, U, heightAt, biomeAt,
   tier: () => perf.tier,
+  blobs,
   world: {
     setNight: (n, d) => { sky.setNight(n, d); app.ui && app.ui.syncTime(); }, night: () => sky.night(),
     flash: (c, k) => sky.flash(c, k), setFogMul: (k) => sky.setFogMul(k), setOverview: (on) => sky.setOverview(on),
@@ -81,17 +86,18 @@ app.regions.onFar = (id, g) => {
 };
 world.setTier(perf.tier);
 perf.onTier((t) => {
-  app.regions.setTier(t); world.setTier(t); sky.setShadows(t > TIERS.LOW);
+  app.regions.setTier(t); world.setTier(t); sky.setShadows(t > TIERS.LOW); blobs.setOn(t === TIERS.LOW);
   if (t < TIERS.HIGH && composer) { composer.dispose(); composer = null; bloom = null; sky.setBloom(null); }
 });
 
 // ---------------------------------------------------------------- features (stubs in W1; never break the dock)
 {
-  const names = ['ceremony', 'traveller', 'compare', 'music'];
+  const names = ['ceremony', 'traveller', 'compare', 'music', 'tour', 'traffic'];
   const mods = await Promise.allSettled(names.map((n) => import(`./features/${n}.js`)));
-  const make = { ceremony: 'createCeremony', traveller: 'createTraveller', compare: 'createCompare' };
-  if (mods[3].status === 'fulfilled') { try { mods[3].value.createMusic(app.audio); } catch (e) { console.warn('[main] createMusic failed', e); } }
-  names.slice(0, 3).forEach((n, i) => {
+  const make = { ceremony: 'createCeremony', traveller: 'createTraveller', compare: 'createCompare', tour: 'createTour', traffic: 'createTraffic' };
+  if (mods[3].status === 'fulfilled') { try { app.features.music = mods[3].value.createMusic(app.audio, app); } catch (e) { console.warn('[main] createMusic failed', e); } }
+  names.forEach((n, i) => {
+    if (!make[n]) return; // music: createMusic above
     let f = null;
     if (mods[i].status === 'fulfilled') { try { f = mods[i].value[make[n]](app); } catch (e) { console.warn(`[main] ${make[n]} failed`, e); } }
     else console.warn(`[main] features/${n}.js failed`, mods[i].reason);
@@ -124,17 +130,16 @@ camera.position.copy(home.pos); app.controls.target.copy(home.tgt);
 
 // ---------------------------------------------------------------- frame loop
 const clock = new THREE.Clock();
-const levels = {};
-const biomeOf = (id) => (REGION_TABLE.find((g) => g.id === id) || {}).biome || 'wild';
-let time = 0, audioTick = 0, lastActive = performance.now(), lastRender = 0, wasIdle = false, bio = null;
+let time = 0, audioTick = 0, lastActive = performance.now(), lastRender = 0, wasIdle = false;
 const dtMax = params.has('test') ? 0.6 : 0.05;
 // idle throttling (PLAN §3.1): nothing moved for 2 s (no input, flight, follow, feature run) → render at 30 fps
 const poke = () => { lastActive = performance.now(); };
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, poke, { passive: true, capture: true });
 const lastPos = new THREE.Vector3(), lastQuat = new THREE.Quaternion();
+const FEATS = ['ceremony', 'traveller', 'compare'];
 function busy() {
   const f = app.features;
-  return app.cam.flying || app.cam.inIntro || (f.ceremony && f.ceremony.active) || (f.traveller && f.traveller.active) || (f.compare && f.compare.active);
+  return app.cam.flying || app.cam.inIntro || (f.ceremony && f.ceremony.active) || (f.traveller && f.traveller.active) || (f.compare && f.compare.active) || (f.tour && f.tour.active && !f.tour.paused);
 }
 function frame() {
   const now = performance.now();
@@ -150,17 +155,14 @@ function frame() {
   sky.update(dt, camera, app.controls.target);
   const n = U.night.value;
   app.regions.update(time, dt, n);
-  for (const k of ['ceremony', 'traveller', 'compare']) {
+  for (const k of FEATS) {
     const f = app.features[k];
     if (f && f.update) { try { f.update(time, dt); } catch (e) { console.warn(`[main] ${k}.update failed`, e); f.update = null; } }
   }
   for (const fn of loopFns) { try { fn(time, dt); } catch (e) { console.warn('[main] loop fn failed', e); loopFns.delete(fn); } }
-  if (app.audio.unlocked && !app.audio.muted && (audioTick -= dt) <= 0) {
-    audioTick = 0.2;
-    const t = app.controls.target; bio = biomeAt(t.x, t.z); const b = bio;
-    for (const g of REGION_TABLE) { const d = Math.hypot(camera.position.x - g.cx, camera.position.z - g.cz); levels[g.id] = 1 - ss(g.R * 0.6, g.R + 60, d); }
-    app.audio.update(dt, b.w, biomeOf, levels);
-  }
+  blobs.update(camera);
+  // W4: one world soundtrack (features/music.js), nothing switches with the camera's region any more
+  if (app.audio.unlocked && !app.audio.muted && (audioTick -= dt) <= 0) { audioTick = 0.5; app.audio.update(dt); }
   if (composer && perf.tier === TIERS.HIGH) composer.render(); else renderer.render(scene, camera);
   perf.end(dt);
   if (busy() || camera.position.distanceToSquared(lastPos) > 1e-6 || Math.abs(camera.quaternion.dot(lastQuat)) < 0.999999) poke();
@@ -197,7 +199,7 @@ if (params.has('debug')) {
     regions: { state: () => app.regions.state(), ensure: (id) => app.regions.ensure(id) },
     flyToRegion: (id, o) => app.cam.flyToRegion(id, o), setNight: (n, d) => app.world.setNight(n, d),
     perf: () => perf.perf(),
-    get ceremony() { return app.features.ceremony; }, get traveller() { return app.features.traveller; }, get compare() { return app.features.compare; },
+    get ceremony() { return app.features.ceremony; }, get traveller() { return app.features.traveller; }, get compare() { return app.features.compare; }, get tour() { return app.features.tour; },
   };
 }
 

@@ -1,0 +1,56 @@
+{
+  "weiwuer.dutar": {
+    "file": "assets/audio/culture/dutar.m4a",
+    "title": {
+      "zh": "吐鲁番维吾尔传统乐曲（器乐）",
+      "py": "Tǔlǔfān Wéiwú’ěr chuántǒng yuèqǔ (qìyuè)",
+      "ar": "لحن أويغوري تقليدي من توربان (عزف آلي)"
+    },
+    "performer": {
+      "zh": "吐鲁番一位老艺人拉弦乐器，他的儿子击鼓",
+      "py": "Tǔlǔfān yí wèi lǎo yìrén lā xián yuèqì, tā de érzi jī gǔ",
+      "ar": "عازف مسنّ من توربان على آلة وترية بالقوس، ويرافقه ابنه على الطبل"
+    },
+    "license": "CC BY 4.0",
+    "sourceUrl": "https://freesound.org/people/RTB45/sounds/192677/",
+    "author": "RTB45 (Freesound)"
+  },
+  "menggu.matouqin": {
+    "file": "assets/audio/culture/matouqin.m4a",
+    "title": {
+      "zh": "青海河南县蒙古族民歌",
+      "py": "Qīnghǎi Hénán Xiàn Měnggǔzú míngē",
+      "ar": "أغنية شعبية منغولية من محافظة خنان في تشينغهاي"
+    },
+    "performer": {
+      "zh": "男声独唱，无伴奏",
+      "py": "nánshēng dúchàng, wú bànzòu",
+      "ar": "غناء منفرد لرجل بلا مرافقة موسيقية"
+    },
+    "license": "CC BY 3.0",
+    "sourceUrl": "https://www.youtube.com/watch?v=wdIzXgmRPUU",
+    "author": "Tshe brtan sgrol ma (recording), Gerald Roche (publisher), Plateau Cultural Heritage Protection Group"
+  },
+  "han.luogu": {
+    "file": "assets/audio/culture/luogu.m4a",
+    "title": {
+      "zh": "西安城墙南门鼓乐表演",
+      "py": "Xī’ān chéngqiáng nánmén gǔyuè biǎoyǎn",
+      "ar": "عرض قرع الطبول عند البوابة الجنوبية لسور مدينة شيآن"
+    },
+    "license": "CC BY 4.0",
+    "sourceUrl": "https://freesound.org/people/RTB45/sounds/234922/",
+    "author": "RTB45 (Freesound)"
+  },
+  "zang.guozhuang": {
+    "file": "assets/audio/culture/guozhuang.m4a",
+    "title": {
+      "zh": "拉萨建房劳动歌",
+      "py": "Lāsà jiànfáng láodòng gē",
+      "ar": "أغنية عمل تبتية تُغنّى أثناء البناء في لاسا"
+    },
+    "license": "CC BY 3.0",
+    "sourceUrl": "https://www.youtube.com/watch?v=mkU1Ntgsnvc",
+    "author": "Gerald Roche"
+  }
+}

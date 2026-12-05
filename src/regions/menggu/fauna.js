@@ -417,7 +417,7 @@ export function create(ctx) {
   const loop = new THREE.CatmullRomCurve3(loopPts, true, 'centripetal');
   const LOOP_LEN = loop.getLength();
 
-  const nCamels = MOBILE ? 2 : 5;
+  const nCamels = MOBILE ? 1 : 5;   // phones: one ridden camel (each camel is a skinned draw call)
   const SPACING = 4.6, SPEED = 0.85, STRIDE = 1.9;
   const camelMat = furMaterial(HIGH);
   const geoRider = camelGeometry('rider', LOWD), geoPack = camelGeometry('pack', LOWD);
@@ -452,6 +452,7 @@ export function create(ctx) {
   const ropes = new THREE.Mesh(ropeGeo, new THREE.MeshLambertMaterial({ color: '#4a3524' }));
   ropes.frustumCulled = false;
   group.add(ropes);
+  if (MOBILE) { ropes.visible = false; ropes.userData.off = true; }   // phones: 1.6 cm ropes at r ≈ 60 m are sub-pixel (−1 draw call)
   const ra = V(0, 0, 0), rb = V(0, 0, 0), rp = V(0, 0, 0), rq = V(0, 0, 0), rt = V(0, 0, 0), rs = V(0, 0, 0), rn = V(0, 0, 0);
   function setRope(r, a, b, sag) {
     let o = r * (RS + 1) * RR * 3;
@@ -507,6 +508,7 @@ export function create(ctx) {
       B[CB.tail].rotation.x = 0.08;
       c.group.updateMatrixWorld(true);
     }
+    if (MOBILE) return;   // phones: no ropes
     for (let i = 0; i < camels.length; i++) {
       const c = camels[i];
       c.nose.getWorldPosition(ra);
@@ -525,7 +527,7 @@ export function create(ctx) {
     { c: V(-10, 0, -64), R: 21, y: 31, w: 1, ph: 0 },          // above the ovoo (hotspot)
     { c: V(6, 0, -8), R: 30, y: 38, w: -1, ph: 2.1 },          // high over the camp
     { c: V(-40, 0, -30), R: 26, y: 34, w: 1, ph: 4.0 },
-  ].slice(0, MOBILE ? 2 : 3);
+  ].slice(0, MOBILE ? 1 : 3);   // phones: only the ovoo eagle (hotspot), −1 draw call
   const eagles = eagleDefs.map((d, i) => {
     const e = makeEagle(eGeo, eagleMat, 1.05);
     Object.assign(e, d, { nextFlap: 3 + i * 4, flapT: -1 });

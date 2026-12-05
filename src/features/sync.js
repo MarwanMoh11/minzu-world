@@ -30,6 +30,9 @@ export function createSync(app, { onStart, onStop } = {}) {
   const localNow = () => Date.now() + skew;
 
   let offset = 0, errMs = 1000, clockOk = false, sampledAt = 0;
+  let estWait = null;   // a start that arrives while the clock is unknown / loose waits (bounded) for a tight estimate
+  const gotEst = (final) => { if (estWait && (final || errMs <= WIDE_MS)) { estWait(); estWait = null; } };
+  const WIDE_MS = 150;             // an estimate looser than ±150 ms (e.g. sampled while the page was booting) is retried soon
   let es = null, connected = false, failures = 0, retryT = 0, pollT = 0, resampleT = 0, dead = false;
   const seen = new Set();          // ntfy message ids already handled (SSE replays on reconnect)
   let accepted = null;             // { id, at, wall } last accepted start
@@ -70,14 +73,13 @@ export function createSync(app, { onStart, onStop } = {}) {
     return [m[m.length >> 1], 500];
   }
   let wideTries = 0;
-  const WIDE_MS = 150;             // an estimate looser than ±150 ms (e.g. sampled while the page was booting) is retried soon
   async function doResample() {
     const iv = [], prevErr = errMs;
     try { performance.clearResourceTimings(); } catch (e) { /* a full buffer would hide our entries */ }
     for (let i = 0; i < SYNC.TIME_SAMPLES && !dead; i++) {
       try { const v = await sampleOnce(); if (v) iv.push(v); } catch (e) { /* offline: keep previous offset */ }
       // clock still unknown / loose (late joiner during boot): use the running estimate right away, it tightens per sample
-      if (iv.length && (!clockOk || errMs > WIDE_MS)) { const [o, e] = estimate(iv); if (!clockOk || e < errMs) { offset = Math.round(o); errMs = e; } }
+      if (iv.length && (!clockOk || errMs > WIDE_MS)) { const [o, e] = estimate(iv); if (!clockOk || e < errMs) { offset = Math.round(o); errMs = e; } gotEst(); }
       await new Promise((r) => setTimeout(r, SYNC.TIME_GAP_MS));
     }
     try { performance.clearResourceTimings(); } catch (e) { /* ignore */ }
@@ -87,6 +89,7 @@ export function createSync(app, { onStart, onStop } = {}) {
     if (!clockOk || !sampledAt || err <= prevErr + 50 || performance.now() - sampledAt > 120000) { offset = Math.round(off); errMs = err; sampledAt = performance.now(); }
     else errMs = prevErr;
     clockOk = true;
+    gotEst(true);
     chip();
     if (errMs > WIDE_MS && wideTries < 6 && !dead) { wideTries++; setTimeout(() => resample().catch(() => {}), 1500 + wideTries * 500); }
     else if (errMs <= WIDE_MS) wideTries = 0;
@@ -105,6 +108,12 @@ export function createSync(app, { onStart, onStop } = {}) {
       return;
     }
     if (!Number.isFinite(m.at)) return;
+    // late joiner: the SSE replay can beat the boot clock sampling → wait (≤ 2.5 s) for a tight estimate so the show starts on the right frame
+    if (!clockOk || errMs > WIDE_MS) {
+      const w = new Promise((r) => { const prev = estWait; estWait = () => { prev && prev(); r(); }; });
+      resample().catch(() => {});
+      await Promise.race([w, new Promise((r) => setTimeout(r, 2500))]);
+    }
     const now = serverNow();
     if (now - m.at > SYNC.ACCEPT_LATE_MS) return;
     if (accepted) {

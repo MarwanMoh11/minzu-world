@@ -1,0 +1,51 @@
+/* 导览 · جولة — guided tour bar (features/tour.js) + compact dock with the extra button. Owner: TOUR (wave 4). */
+#tour-bar { position: fixed; z-index: 16; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 88px); width: min(460px, calc(100vw - 24px));
+  transform: translate(-50%, 16px); display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 5px; overflow: hidden;
+  border-radius: 18px; background: rgba(14, 33, 64, .74); border: 1px solid rgba(217, 164, 65, .38); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .35); color: var(--cream); opacity: 0; pointer-events: none; transition: opacity .5s, transform .6s var(--ease); }
+#tour-bar.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#tour-bar button { touch-action: manipulation; }
+#tour-bar svg { width: 20px; height: 20px; fill: var(--gold); stroke: var(--gold); }
+.tb-time { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--gold); opacity: .8; transform-origin: 0 50%; transform: scaleX(0); pointer-events: none; }
+#tour-bar.paused .tb-time { opacity: .3; }
+.tb-chips { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 1px 1px 0; }
+.tb-chips::-webkit-scrollbar { display: none; }
+.tb-chip { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 3px 8px; border-radius: 99px;
+  font-family: var(--sans); font-size: 12.5px; letter-spacing: .06em; white-space: nowrap; color: var(--cream); background: rgba(246, 240, 228, .06); border: 1px solid transparent; }
+.tb-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
+.tb-chip.cur { background: rgba(217, 164, 65, .2); border-color: var(--c); }
+.tb-row { display: flex; align-items: center; gap: 2px; }
+.tb-row > button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; transition: background .2s; }
+.tb-row > button:hover { background: rgba(246, 240, 228, .08); }
+.tb-play { background: rgba(217, 164, 65, .16); }
+.tb-prog { flex: 1; display: flex; justify-content: center; align-items: baseline; gap: 6px; font-family: 'Noto Sans', 'Noto Sans SC', sans-serif; font-size: 15px; font-variant-numeric: tabular-nums; }
+.tb-prog b { font-weight: 400; opacity: .55; }
+.tb-x { margin-left: 2px; }
+
+/* the tour bar replaces the corner ✕ (it has its own) */
+body.mode-tour #mode-x { opacity: 0; pointer-events: none; }
+
+/* ---------- phones, portrait: bar at the bottom, the card sheet sits on top of it, dock hidden while touring ---------- */
+@media (max-width: 720px) and (min-height: 501px) {
+  #tour-bar { bottom: 0; width: 100vw; border-radius: 18px 18px 0 0; border-bottom: 0; padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+  body.mode-tour #dock { opacity: 0; pointer-events: none; transform: translate(-50%, 20px); }
+  body.mode-tour #card { bottom: calc(var(--tb-h, 92px) - 1px); max-height: min(46dvh, 440px); border-radius: 22px; }
+  body.mode-tour #card .card-body { padding-bottom: 14px; }
+  body.mode-tour #hint { opacity: 0; }
+}
+/* ---------- short / landscape phones: bar bottom-left above the dock, card panel stays right ---------- */
+@media (max-height: 500px) {
+  #tour-bar { left: max(12px, env(safe-area-inset-left)); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); width: min(420px, calc(100vw - 44vw - 40px)); transform: translate(0, 16px); padding: 4px; gap: 2px; }
+  #tour-bar.on { transform: translate(0, 0); }
+  .tb-chip { min-height: 26px; font-size: 12px; padding: 2px 7px; }
+  .tb-row > button { width: 40px; height: 40px; }
+}
+
+/* ---------- compact dock: six buttons fit at 360 px without overflow ---------- */
+@media (max-width: 440px) and (min-height: 501px) {
+  #dock { width: calc(100vw - 16px); max-width: 430px; gap: 2px; padding: 5px; justify-content: space-between; }
+  #dock button { flex: 1 1 0; min-width: 0; padding: 6px 1px 5px; }
+  #dock .b-zh { font-size: 12.5px; letter-spacing: .06em; }
+  #dock .b-ar { font-size: 9.5px; }
+}
+@media (max-width: 340px) and (min-height: 501px) { #dock .b-ar { font-size: 8.5px; } #dock svg { width: 20px; height: 20px; } }

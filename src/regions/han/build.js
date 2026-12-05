@@ -5,7 +5,8 @@ import { G, TG, TM, mul, canvasTex, rnd, paint } from '../../kit/geo.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const C = {
-  wall: '#F1EFE9', tile: '#3B3E44', tileHi: '#5d6168', wood: '#5A3825', woodL: '#7a5236', lantern: '#C8272D', red: '#A3262A',
+  // whiter walls / darker tiles: stronger 粉墙黛瓦 contrast under the golden haze
+  wall: '#F5F3EE', tile: '#2F3237', tileHi: '#555a62', wood: '#5A3825', woodL: '#7a5236', lantern: '#C8272D', red: '#A3262A',
   brick: '#7A7D80', sroof: '#4A4D52', stone: '#b9b4aa', stoneD: '#8e8a82', gold: '#D9A441', green: '#2E7D5B', blue: '#2B5C8A',
   paper: '#f4e3be', dark: '#2a221c', jade: '#5F8571',
 };
@@ -188,6 +189,7 @@ export function building(B, W, o, out) {
       add(TG(G.plane(1.2, 0.3), 0, 2.55, fz + 0.1), '#ffffff', UV.banner);
       add(TG(G.plane(0.42, 0.42), 0, 1.55, fz + 0.12, 0, 0, Math.PI / 4), '#ffffff', UV.fu);
       out.doors.push(P(0, 1.4, fz + 0.4));
+      { const o0 = P(0, 0, 0), o1 = P(0, 0, 1); (out.doorN || (out.doorN = [])).push([o1[0] - o0[0], 0, o1[2] - o0[2]]); }   // door facing (frames the chunlian card from the street)
     }
     if (n === 2) {
       if (o.type === 'water') { // balcony over the water
@@ -309,8 +311,13 @@ export function pagoda(B) {
 }
 
 /** Low-poly red lantern with aGlow (kit props.lanternMat). Hook at y = 0. */
-export function lanternGeo() {
-  const parts = [
+export function lanternGeo(low = false) {
+  // phones (×94 instances): 6-sided body with 5 rings, open caps, no string → ~70 tris instead of ~170
+  const parts = low ? [
+    [G.lathe([[0.04, -0.44], [0.19, -0.37], [0.235, -0.24], [0.17, -0.08], [0.04, -0.04]], 6), C.lantern, 0, 1],
+    [TG(G.cyl(0.08, 0.08, 0.05, 6, true), 0, -0.04, 0), C.gold, 1, 0], [TG(G.cyl(0.08, 0.08, 0.05, 6, true), 0, -0.44, 0), C.gold, 1, 0],
+    [G.rod([0, -0.46, 0], [0, -0.7, 0], 0.025, 0.01, 3), C.lantern, 0, 0],
+  ] : [
     [G.lathe([[0.03, -0.44], [0.15, -0.4], [0.22, -0.3], [0.23, -0.22], [0.21, -0.12], [0.13, -0.05], [0.03, -0.04]], 8), C.lantern, 0, 1],
     [TG(G.cyl(0.08, 0.08, 0.05, 6), 0, -0.04, 0), C.gold, 1, 0], [TG(G.cyl(0.08, 0.08, 0.05, 6), 0, -0.44, 0), C.gold, 1, 0],
     [G.rod([0, -0.46, 0], [0, -0.7, 0], 0.025, 0.01, 4), C.lantern, 0, 0], [TG(G.cyl(0.006, 0.006, 0.1, 3), 0, 0.02, 0), '#2a1a10', 0, 0],

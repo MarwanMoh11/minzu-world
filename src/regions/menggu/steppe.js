@@ -74,9 +74,9 @@ function windMaterial(flower) {
 export function createGrass(count, radius) {
   // a tapered blade, 0..1 tall, normals pointing up for soft lawn-like shading
   const hs = LOW ? [0, 0.45] : [0, 0.3, 0.62];   // phones: 3-tri blades
-  const W = 0.032;
+  const W = LOW ? 0.05 : 0.032;   // phones: fewer, wider blades read as turf instead of sticks
   const P = [], C = [], N = [], I = [];
-  const base = new THREE.Color("#34461a"), tip = new THREE.Color("#cdbf72"), c = new THREE.Color();
+  const base = new THREE.Color("#2f4718"), tip = new THREE.Color("#b9bc6a"), c = new THREE.Color();
   hs.forEach((h) => {
     const w = W * (1 - h * 0.75);
     c.copy(base).lerp(tip, Math.pow(h, 1.2));
@@ -250,8 +250,8 @@ export function createWorn() {
   const dense = (L, step) => { const o = []; for (let i = 0; i < L.length - 1; i++) { const [ax, az] = L[i], [bx, bz] = L[i + 1]; const k = Math.ceil(Math.hypot(bx - ax, bz - az) / step); for (let s = 0; s < k; s++) o.push([ax + (bx - ax) * s / k, az + (bz - az) * s / k]); } o.push(L[L.length - 1]); return o; };
   ribbon(dense(FOOT, 0.8), [[-0.95, 0], [-0.35, 0.9], [0.35, 0.9], [0.95, 0]], false);
   const cart = dense(CART, 1.0);
-  ribbon(cart, [[-1.15, 0], [-0.8, 0.85], [-0.45, 0]], false);
-  ribbon(cart, [[0.45, 0], [0.8, 0.85], [1.15, 0]], false);
+  ribbon(cart, [[-1.15, 0], [-0.8, 0.55], [-0.45, 0]], false);   // softer ruts: they read as brown smears under the home view
+  ribbon(cart, [[0.45, 0], [0.8, 0.55], [1.15, 0]], false);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 4));

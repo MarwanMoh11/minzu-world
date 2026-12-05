@@ -164,6 +164,12 @@ export function house(B, glow, hl, o) {
   B.add(fbox(1.7, 2.35, 0.12, 0.2, 0), C.black, F.m(0, hi, fv(hi + 1) + 0.03));
   B.add(G.box(1.05, 1.95, 0.08), '#5a2a1a', F.m(0, hi + 0.98, fv(hi + 1) + 0.08));
   B.add(G.box(1.9, 0.16, 0.3), C.red, F.m(0, hi + 2.45, fv(hi + 2.4) + 0.12));
+  // white cotton door curtain (门帘) with blue border bands and a blue auspicious-knot lozenge, red hem
+  const cv = fv(hi + 1) + 0.15;
+  B.add(G.box(1.12, 1.55, 0.03), '#f1ede4', F.m(0, hi + 1.2, cv));
+  B.add(G.box(1.14, 0.13, 0.035), '#1F4E8C', F.m(0, hi + 1.92, cv + 0.005));
+  B.add(G.box(0.32, 0.32, 0.035), '#1F4E8C', F.m(0, hi + 1.25, cv + 0.005).multiply(TM(0, 0, 0, 0, 0, Math.PI / 4)));
+  B.add(G.box(1.14, 0.1, 0.035), '#B8332B', F.m(0, hi + 0.48, cv + 0.005));
   const win = (u, y, big, face = 0) => {
     const v = (face ? (w / 2 - ix * (y - bottom) / H) : fv(y)) + 0.03;
     const at = (uu, yy, vv) => face ? F.m(face * vv, yy, uu, face * Math.PI / 2) : F.m(uu, yy, vv);

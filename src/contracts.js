@@ -227,6 +227,7 @@ export const BUDGET = {
   troupe: { phone: { calls: 4, tris: 15e3 }, desk: { calls: 14, tris: 80e3 } },         // each of six
   fireworks: { phone: { calls: 3 }, desk: { calls: 4 } },
   traveller: { phone: { calls: 4, tris: 10e3 }, desk: { calls: 8, tris: 30e3 } },
+  traffic: { phone: { calls: 6, tris: 15e3 }, desk: { calls: 12, tris: 40e3 } },          // features/traffic.js (roads layer, all passes)
   compareFx: { phone: { calls: 2 }, desk: { calls: 2 } },
   shadowCasters: { phone: 12, desk: 80 },   // draw calls in the shadow pass
   texturesMB: { region: 8, market: 4 },     // canvas textures per module (≤1024² desk, ≤512² phone)

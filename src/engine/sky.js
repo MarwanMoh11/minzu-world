@@ -25,17 +25,40 @@ const ATMO = {
   wild: { zen: '#3a5e94', hor: '#eeaa6c', hs: '#ffd7a8', hg: '#5a4528', sun: '#ffb36b', fog: 1.0 },
 };
 for (const k in ATMO) for (const f of ['zen', 'hor', 'hs', 'hg', 'sun']) ATMO[k][f] = C(ATMO[k][f]);
-const NIGHT = { zen: C('#02060f'), hor: C('#172a4f'), hs: C('#4a68ad'), hg: C('#0b0f1c'), sun: C('#a9c2ff'), fogMul: WORLD.fog.night / WORLD.fog.day, li: 1.15, hi: 0.95, exp: 1.12, bl: 0.75 };
+const NIGHT = { zen: C('#02060f'), hor: C('#172a4f'), hs: C('#4a68ad'), hg: C('#0b0f1c'), sun: C('#a9c2ff'), fogMul: WORLD.fog.night / WORLD.fog.day, li: 1.55, hi: 0.68, exp: 1.12, bl: 0.75 }; // more moon, less flat fill
 const SUNBASE = C('#ffb35c');
+const KEYS = ['zen', 'hor', 'hs', 'hg', 'sun']; // hoisted: no per-frame array literals
+// aerial perspective: by day distant land fades towards a cool blue-grey (not the orange horizon) and the haze is thinner
+// → crisp golden hour with depth instead of an orange wash (PLAN §15.12)
+const HAZE = C('#9aabc4'), HAZE_K = 0.32, DAY_FOG_K = 0.55;
 const DAYK = { li: 3.4, hi: 1.25, exp: 1.0, bl: 0.4 };
+
+/** Global colour grade folded into the ACES tone-map function (no extra pass, a few ALU per pixel; also used by OutputPass
+ *  on desktop): gentle saturation and a cool-shadow / warm-highlight split so golden-hour haze doesn't wash out (PLAN §15.12).
+ *  Must run before the first shader compile. */
+let graded = false;
+export function installGrade() {
+  if (graded) return; graded = true;
+  const C0 = THREE.ShaderChunk.tonemapping_pars_fragment, head = 'vec3 ACESFilmicToneMapping( vec3 color ) {';
+  if (!C0.includes(head)) { console.info('[sky] grade skipped (tone-map chunk changed)'); return; }
+  THREE.ShaderChunk.tonemapping_pars_fragment = C0.replace(head, 'vec3 mzACES( vec3 color ) {') + /* glsl */`
+vec3 ACESFilmicToneMapping( vec3 color ) {
+  vec3 c = mzACES( color );
+  float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+  c = max( mix( vec3( l ), c, 1.1 ), 0.0 );
+  c *= mix( vec3( 0.93, 0.975, 1.08 ), vec3( 1.0 ), smoothstep( 0.02, 0.4, l ) );
+  return clamp( c, 0.0, 1.0 );
+}`;
+}
 
 export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
   const low = !HIGH;
   const uniforms = { uZenith: U.zenith, uHorizon: U.horizon, uSunCol: U.sunCol, uSunDir: U.sunDir, uMoonDir: U.moonDir, uNight: U.night, uTime: U.time };
   const mat = new THREE.ShaderMaterial({
-    uniforms, side: THREE.BackSide, depthWrite: false, depthTest: false,
+    // drawn LAST among opaques at the far plane (xyww): only pixels nothing else covered get the costly sky shader (no overdraw)
+    uniforms, side: THREE.BackSide, depthWrite: false, depthTest: true,
     defines: { OCT: low ? 4 : 5, LOWQ: low ? 1 : 0 },
-    vertexShader: /* glsl */`varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    vertexShader: /* glsl */`varying vec3 vDir; void main() { vDir = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }`,
     fragmentShader: /* glsl */`
       uniform vec3 uZenith, uHorizon, uSunCol, uSunDir, uMoonDir;
       uniform float uNight, uTime;
@@ -47,7 +70,7 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
         float y = d.y, yy = max(y, 0.0), day = 1.0 - uNight;
         float sd = max(dot(d, uSunDir), 0.0), md = max(dot(d, uMoonDir), 0.0);
         float sunSide = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(uSunDir.xz));
-        vec3 col = mix(uZenith, uHorizon, pow(1.0 - yy, 4.0));
+        vec3 col = mix(uZenith, uHorizon, pow(1.0 - yy, 3.2));
         col += vec3(1.0, 0.38, 0.1) * exp(-yy * 16.0) * pow(sunSide, 2.0) * 0.4 * day;
         float band = exp(-sq((yy - 0.13) * 6.5));
         col = mix(col, mix(vec3(0.36, 0.48, 0.56), vec3(1.0, 0.66, 0.34), pow(sunSide, 3.0)), band * 0.32 * day);
@@ -89,6 +112,7 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
             vec3 moon = vec3(1.7, 1.65, 1.5) * (1.0 - maria * 0.3) * (0.7 + 0.3 * limb);
             moonC = uNight * (disc * moon + pow(md, 900.0) * vec3(0.5, 0.55, 0.7));
             col += uNight * (pow(md, 60.0) * vec3(0.08, 0.1, 0.16) + pow(md, 8.0) * vec3(0.025, 0.04, 0.075));
+            #if LOWQ == 0 // shooting stars: desktop only (smaller, faster-compiling phone sky)
             for (int k = 0; k < 2; k++) {
               float per = 6.5 + float(k) * 4.3, tt = uTime / per + float(k) * 0.37;
               float id = floor(tt), ph = fract(tt);
@@ -105,6 +129,7 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
                 col += vec3(0.85, 0.92, 1.0) * (1.0 - smoothstep(0.0, 0.0016, dist)) * along * along * sin(3.14159 * p) * 2.6 * uNight * smoothstep(0.05, 0.2, yy);
               }
             }
+            #endif
           }
           col += uSunCol * sunDisc * 14.0 * day;
           vec2 uv = d.xz / (yy + 0.1);
@@ -134,7 +159,7 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
       }`,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(WORLD.skyRadius, 48, 24), mat);
-  dome.renderOrder = -10; dome.frustumCulled = false; dome.name = 'sky';
+  dome.renderOrder = 1e6; dome.frustumCulled = false; dome.name = 'sky';
 
   // starfield (hidden by day → no draw call)
   const N = low ? 2800 : 5200, R = WORLD.skyRadius * 0.92;
@@ -189,26 +214,27 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
   const flash = new THREE.Color(0, 0, 0);
   const atmo = { zen: C('#3a5e94'), hor: C('#eeaa6c'), hs: C('#ffd7a8'), hg: C('#5a4528'), sun: C('#ffb36b'), fog: 1 };
   const want = { zen: C(0), hor: C(0), hs: C(0), hg: C(0), sun: C(0), fog: 1 };
-  const lightDir = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const lightDir = new THREE.Vector3();
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
   function atmoTarget(x, z) {
     const b = biomeAt(x, z);
-    for (const k of ['zen', 'hor', 'hs', 'hg', 'sun']) want[k].setRGB(0, 0, 0);
-    want.fog = 0; let ws = 0;
-    const add = (A, w) => { if (w <= 0) return; for (const k of ['zen', 'hor', 'hs', 'hg', 'sun']) { tmp.set(A[k].r, A[k].g, A[k].b); want[k].r += tmp.x * w; want[k].g += tmp.y * w; want[k].b += tmp.z * w; } want.fog += A.fog * w; ws += w; };
-    for (const g of REGION_TABLE) add(ATMO[g.biome], b.w[g.id]);
-    add(ATMO.wild, b.w.wild);
-    for (const k of ['zen', 'hor', 'hs', 'hg', 'sun']) want[k].multiplyScalar(1 / ws);
-    want.fog /= ws;
+    for (const k of KEYS) want[k].setRGB(0, 0, 0);
+    want.fog = 0; wsum = 0;
+    for (const g of REGION_TABLE) addAtmo(ATMO[g.biome], b.w[g.id]);
+    addAtmo(ATMO.wild, b.w.wild);
+    for (const k of KEYS) want[k].multiplyScalar(1 / wsum);
+    want.fog /= wsum;
   }
+  let wsum = 0;
+  function addAtmo(A, w) { if (w <= 0) return; for (const k of KEYS) { want[k].r += A[k].r * w; want[k].g += A[k].g * w; want[k].b += A[k].b * w; } want.fog += A.fog * w; wsum += w; }
   function apply() {
     const n = night;
     U.zenith.value.lerpColors(atmo.zen, NIGHT.zen, n);
     U.horizon.value.lerpColors(atmo.hor, NIGHT.hor, n);
     U.sunCol.value.copy(atmo.sun).lerp(SUNBASE, 0.5);
-    scene.fog.color.copy(U.horizon.value);
-    const dayFog = WORLD.fog.day * atmo.fog * fogMul;
+    scene.fog.color.copy(U.horizon.value).lerp(HAZE, HAZE_K * (1 - n));
+    const dayFog = WORLD.fog.day * atmo.fog * fogMul * (DAY_FOG_K + (1 - DAY_FOG_K) * n);
     const fogD = dayFog * (1 + (NIGHT.fogMul - 1) * n);
     scene.fog.density = fogD + (WORLD.fog.overview - fogD) * overview;
     hemi.color.lerpColors(atmo.hs, NIGHT.hs, n).add(flash);
@@ -243,7 +269,7 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
       overview += (overviewTarget - overview) * (1 - Math.exp(-dt * 1.5));
       if ((atmoTick -= dt) <= 0) { atmoTick = 0.25; atmoTarget(camera.position.x * 0.4 + target.x * 0.6, camera.position.z * 0.4 + target.z * 0.6); }
       const k = 1 - Math.exp(-dt * 0.8);
-      for (const f of ['zen', 'hor', 'hs', 'hg', 'sun']) atmo[f].lerp(want[f], k);
+      for (const f of KEYS) atmo[f].lerp(want[f], k);
       atmo.fog += (want.fog - atmo.fog) * k;
       flash.multiplyScalar(Math.exp(-dt * 3));
       apply();
@@ -251,6 +277,6 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
       sun.target.position.set(target.x, target.y, target.z);
       sun.position.copy(sun.target.position).addScaledVector(lightDir, 160);
     },
-    init(n) { night = nightTarget = n; nightT = 1; atmoTarget(0, 20); for (const f of ['zen', 'hor', 'hs', 'hg', 'sun']) atmo[f].copy(want[f]); atmo.fog = want.fog; apply(); },
+    init(n) { night = nightTarget = n; nightT = 1; atmoTarget(0, 20); for (const f of KEYS) atmo[f].copy(want[f]); atmo.fog = want.fog; apply(); },
   };
 }

@@ -1,5 +1,13 @@
-// 盛典 music (PLAN §11). Ceremony agent, W2. Procedural Web Audio only (no files).
-// createMusic(hub) → { ambient(id, level), scheduleCeremony(audioT0, fromT), stop(), voices }  and sets hub.music.
+// Music (PLAN §11). Ceremony agent W2 (procedural ceremony score) + AUDIO-ENGINE W4 (world soundtrack, culture clips).
+// createMusic(hub, app) → { scheduleCeremony(audioT0, fromT), stop(), voices, playCulture(cardId) → Promise, stopCulture(),
+//   cultureActive, onCultureEnd(cb), bindStrip(el), update(dt), ambient (no-op) }; sets hub.music and is app.features.music.
+// W4 soundtrack: one original piece (assets/audio/soundtrack.m4a, rendered by tools/world/w4-audio-soundtrack.mjs) streams
+//   through two <audio> elements → MediaElementSource → own gain → `music` bus (never decoded whole: phone RAM). It loads
+//   only once sound is turned on, loops by crossfading the two elements over the file's overlap (identical content, so no
+//   gap or click on iOS / Chrome), plays everywhere without region changes, ducks to 20 % in 0.6 s while a culture clip
+//   plays, comes back in 1.5 s, and fades out for the ceremony (whose own synced score below is unchanged).
+// W4 culture clips: a card with theme 'music' plays assets/audio/culture/<file> from index.json (small, decoded into an
+//   AudioBuffer: robust on iOS without per-element gesture rules), else a 24 s procedural rendition of that culture's voice.
 // Six culture voices from research/<id>/world.json `music` notes, shared tonic D, 120 BPM grid from CEREMONY.MUSIC_T0:
 //   weiwuer  plucked dutar (Karplus-Strong, buzzy, D–A drone strum) + dap frame drum (dum / tak / jingles), maqam-like mode
 //   menggu   bowed 马头琴 (menggu-steppe body resonances, portamento, blooming vibrato) + low drone, pentatonic long-song
@@ -10,6 +18,7 @@
 // Ceremony score (time = ceremony seconds): heartbeat 0–10 → opening hit 10 → each slot S−2…S+10 (cross-fade) →
 // finale layers at 72 + k → full song 77–84 → final chord 84. Lookahead scheduler (25 ms tick, 200 ms window); ≤ 12 voices on phones.
 import { CEREMONY, REGION_ORDER } from '../contracts.js';
+import { SOUNDTRACK, CULTURE_DIR, CULTURE_OF, FALLBACK, PLAY_STR } from '../content/music.js';
 
 const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600;
 const CAP = MOBILE ? 12 : 24;
@@ -53,8 +62,8 @@ function level(id, tc) {
   return v;
 }
 
-export function createMusic(hub) {
-  const api = { voices: {}, ambient, scheduleCeremony, stop, active: false };
+export function createMusic(hub, app = null) {
+  const api = { voices: {}, ambient() {}, scheduleCeremony, stop, active: false, cultureActive: false };
   if (hub) hub.music = api;
   let ctx = null, out = null, amb = null, rev = null, body = null, buf = null;
   let timer = 0, a0 = 0, cursor = 0, ends = [], drones = [];
@@ -66,7 +75,7 @@ export function createMusic(hub) {
     if (ctx || !hub || !hub.ctx) return !!ctx;
     ctx = hub.ctx;
     out = ctx.createGain(); out.gain.value = 0.9; out.connect(hub.bus('ceremony'));
-    amb = ctx.createGain(); amb.gain.value = 0.55; amb.connect(hub.bus('music'));
+    amb = ctx.createGain(); amb.gain.value = 0.55;   // W4: exploring phrases removed, so this send goes nowhere
     // small room reverb (shared send)
     rev = ctx.createConvolver();
     const n = Math.floor(ctx.sampleRate * 1.3), ir = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -265,7 +274,7 @@ export function createMusic(hub) {
   function scheduleCeremony(audioT0, fromT = 0) {
     stop(true);
     if (!setup()) return false;
-    dest = out; a0 = audioT0; api.active = true;
+    dest = out; a0 = audioT0; api.active = true; stLevel();
     out.gain.cancelScheduledValues(ctx.currentTime); out.gain.setValueAtTime(0.9, ctx.currentTime);
     const now = ctx.currentTime - a0;
     const from = Math.max(fromT, now, 0);
@@ -282,6 +291,7 @@ export function createMusic(hub) {
   function stop(quick) {
     if (timer) clearInterval(timer); timer = 0; api.active = false;
     if (!ctx) return;
+    stLevel();
     const t = ctx.currentTime;
     out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + (quick ? 0.05 : 0.6));
     // a fresh output node so stragglers scheduled ahead stay silent
@@ -291,40 +301,192 @@ export function createMusic(hub) {
     drones = []; ends = [];
   }
 
-  // ---------------------------------------------------------------- ambient phrases while exploring
-  const lv = {}; let nextAt = 0;
-  function ambient(id, l) {
-    lv[id] = l;
-    if (api.active || !hub || !hub.ctx) return;
-    if (!setup()) return;
-    const now = ctx.currentTime;
-    if (now < nextAt) return;
-    let best = null, bl = 0.55;
-    for (const k in lv) if (lv[k] > bl) { bl = lv[k]; best = k; }
-    // soft music everywhere (no noise beds any more): between regions a random culture's phrase, quieter
-    const cid = best && REGION_ORDER.includes(best) ? best : REGION_ORDER[Math.floor(Math.random() * 6)];
-    nextAt = now + 5 + Math.random() * 4;
-    phrase(cid, now + 0.1, best ? 0.55 * bl : 0.3);
-  }
-  /** A short sparse phrase of a culture's lead voice (exploring). */
-  function phrase(id, t, g = 0.5) {
-    if (!setup()) return;
-    const prevDest = dest; dest = amb;
-    const tune = TUNE[id], start = Math.floor(Math.random() * 2) * Math.floor(tune.length / 2);
-    let x = t, prev = 0;
-    for (let i = start; i < Math.min(tune.length, start + 7); i++) {
-      const [m, d] = tune[i]; const dur = d * B * 1.25;
-      if (m) {
-        if (LEAD[id] === 'dutar' || LEAD[id] === 'dranyen') pluck(LEAD[id], x, m, 0.4 * g);
-        else sustain(LEAD[id], x, m, dur, prev || m, i === start + 6, g * 0.8);
-        prev = m;
-      }
-      x += dur;
+  // ---------------------------------------------------------------- W4: world soundtrack (two-element crossfade loop)
+  const ST_GAIN = 0.8, DUCK = 0.2;
+  const st = { els: [], g: [], gain: null, cur: 0, playing: false, xf: false, timer: 0, pauseT: 0, level: -1 };
+  function stEnsure() {
+    if (st.gain || !hub || !hub.ctx) return !!st.gain;
+    const c = hub.ctx;
+    st.gain = c.createGain(); st.gain.gain.value = 0; st.gain.connect(hub.bus('music'));
+    for (let k = 0; k < 2; k++) {
+      const el = new Audio(); el.preload = k ? 'none' : 'auto'; el.src = SOUNDTRACK.file;
+      const g = c.createGain(); g.gain.value = k ? 0 : 1;
+      c.createMediaElementSource(el).connect(g); g.connect(st.gain);
+      el.addEventListener('ended', () => { if (st.playing && el === st.els[st.cur]) wrap(true); });
+      el.addEventListener('error', () => { if (k === 0) console.warn('[music] soundtrack failed to load'); });
+      st.els.push(el); st.g.push(g);
     }
-    if (id === 'zang') drone('dungchen', t, x - t + 1, 0.08 * g, 38);
-    dest = prevDest;
+    return true;
   }
-  for (const id of REGION_ORDER) api.voices[id] = { lead: LEAD[id], phrase: (t, g) => phrase(id, t, g) };
+  const quiet = (p) => { if (p && p.catch) p.catch(() => {}); };
+  /** start / resume (inside the sound-on gesture the first time: also unlocks the second element for iOS). */
+  function stPlay() {
+    if (!stEnsure() || st.playing) return;
+    st.playing = true; clearTimeout(st.pauseT);
+    const a = st.els[st.cur], b = st.els[1 - st.cur];
+    quiet(a.play());
+    if (!b.__unlocked) { b.__unlocked = true; b.muted = true; b.preload = 'auto'; const p = b.play(); const done = () => { b.pause(); b.muted = false; }; if (p && p.then) p.then(done, done); else done(); }
+    if (!st.timer) st.timer = setInterval(stTick, 250);
+  }
+  function stPause() {
+    if (!st.playing) return;
+    st.playing = false; clearInterval(st.timer); st.timer = 0;
+    for (const el of st.els) el.pause();
+    st.xf = false; st.g[st.cur].gain.value = 1; st.g[1 - st.cur].gain.value = 0;
+  }
+  // past the loop point the current element plays the overlap (= the loop's first seconds): start the other one in step and crossfade
+  function stTick() {
+    if (!st.playing || st.xf) return;
+    const a = st.els[st.cur];
+    if (a.currentTime >= SOUNDTRACK.loop + 0.25) wrap(false);
+  }
+  function wrap(ended) {
+    const c = hub.ctx, a = st.els[st.cur], b = st.els[1 - st.cur], ga = st.g[st.cur].gain, gb = st.g[1 - st.cur].gain;
+    st.xf = true;
+    const off = ended ? SOUNDTRACK.overlap : Math.max(0, a.currentTime - SOUNDTRACK.loop + 0.03);
+    try { b.currentTime = off; } catch (e) { /* not seekable yet: starts at 0 */ }
+    quiet(b.play());
+    const t = c.currentTime, X = ended ? 0.05 : Math.min(2.5, SOUNDTRACK.overlap - off - 0.5);
+    gb.cancelScheduledValues(t); gb.setValueAtTime(0, t); gb.linearRampToValueAtTime(1, t + X);   // identical content: linear keeps the level
+    ga.cancelScheduledValues(t); ga.setValueAtTime(ga.value, t); ga.linearRampToValueAtTime(0, t + X);
+    st.cur = 1 - st.cur;
+    setTimeout(() => { a.pause(); try { a.currentTime = 0; } catch (e) { /* ignore */ } st.xf = false; }, X * 1000 + 300);
+  }
+  /** soundtrack level: 0 during the ceremony, 20 % under a culture clip, else full. */
+  function stLevel() {
+    if (!st.gain) return;
+    const cer = api.active || !!(app && app.ui && app.ui.mode && app.ui.mode() === 'ceremony');
+    const lv = cer ? 0 : api.cultureActive ? DUCK : 1;
+    if (lv === st.level) return;
+    const c = hub.ctx, t = c.currentTime, g = st.gain.gain, up = lv > st.level;
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+    g.setTargetAtTime(lv * ST_GAIN, t, up ? (st.level === 0 && !api.cultureActive ? 0.8 : 0.5) : (lv === 0 ? 0.5 : 0.2)); // duck ≈ 0.6 s, back ≈ 1.5 s
+    st.level = lv;
+    clearTimeout(st.pauseT);
+    if (lv === 0) st.pauseT = setTimeout(() => { if (st.level === 0) stPause(); }, 4000);   // ceremony: stop streaming
+    else if (!hub.muted) stPlay();
+  }
+  function onMute(m) {
+    if (m) { stopCulture(); clearTimeout(st.pauseT); st.pauseT = setTimeout(() => { if (hub.muted) stPause(); }, 1200); return; }
+    if (!stEnsure()) return;
+    st.level = -1; stPlay(); stLevel();
+  }
+  api.update = () => { if (st.gain && !hub.muted) stLevel(); };   // ~2 Hz from main: follows the ceremony mode in and out
+  Object.defineProperty(api, 'soundtrack', { get: () => ({ playing: st.playing, cur: st.cur, level: st.level, t: st.els.length ? st.els[st.cur].currentTime : 0, els: st.els, gain: st.gain }) });
+
+  // ---------------------------------------------------------------- W4: culture music on tap
+  const cult = { seq: 0, id: null, src: null, out: null, t0: 0, dur: 0, timer: 0, endT: 0, info: null, ui: null, cbs: new Set() };
+  let indexP = null;
+  const loadIndex = () => (indexP || (indexP = fetch(CULTURE_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+  const decode = (ab) => new Promise((res, rej) => { const p = hub.ctx.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); });
+  /** Play the culture music of a card (real recording, or the procedural fallback). Only one at a time. */
+  async function playCulture(cardId) {
+    stopCulture(true);
+    if (!hub || !hub.ctx || !setup()) return false;
+    const seq = ++cult.seq, cid = CULTURE_OF[cardId] || REGION_ORDER.find((r) => cardId.startsWith(r + '.')) || null;
+    cult.id = cardId; api.cultureActive = true; stLevel();
+    cult.out = ctx.createGain(); cult.out.gain.value = 0; cult.out.connect(hub.bus('music'));
+    stripState('load', null);
+    const idx = await loadIndex(), e = idx && (idx[cardId] || idx[cardId.slice(cardId.indexOf('.') + 1)]);   // 'weiwuer.dutar' or 'dutar'
+    let buf = null;
+    if (e && e.file) {
+      try { const r = await fetch(/^(assets\/|\/|https?:)/.test(e.file) ? e.file : CULTURE_DIR + e.file); if (r.ok) buf = await decode(await r.arrayBuffer()); } catch (err) { buf = null; }
+    }
+    if (seq !== cult.seq) return false;                                  // superseded by another tap / stop
+    const t = ctx.currentTime + 0.05;
+    cult.out.gain.setValueAtTime(0, t); cult.out.gain.linearRampToValueAtTime(1, t + 0.25);
+    if (buf) {
+      const s = ctx.createBufferSource(); s.buffer = buf; s.connect(cult.out); s.start(t);
+      s.onended = () => { if (seq === cult.seq && cult.src === s) finish('end'); };
+      cult.src = s; cult.t0 = t; cult.dur = buf.duration;
+      cult.info = { title: e.title || {}, src: e.sourceUrl || '', real: true };
+    } else {
+      if (!cid) { finish('none'); return false; }
+      cult.t0 = t; cult.dur = rendition(cid, 24, cult.out, t) - t;
+      cult.endT = setTimeout(() => { if (seq === cult.seq) finish('end'); }, (cult.dur + 1.2) * 1000);
+      cult.info = { title: FALLBACK[cid] || {}, src: '', real: false };
+    }
+    stripState('play', cult.info);
+    return true;
+  }
+  // procedural rendition of a culture's own voice: its ceremony rhythm + melody parts, 8-step fade in / 16-step fade out
+  function rendition(id, sec, outNode, t0) {
+    const N = Math.round(sec / STEP); let n = 0;
+    const pump = () => {
+      const pd = dest; dest = outNode;
+      const horizon = ctx.currentTime + 0.25;
+      while (n < N && t0 + n * STEP < horizon) {
+        const t = t0 + n * STEP, g = n < 8 ? 0.5 + n / 16 : n > N - 16 ? Math.max(0.05, (N - n) / 16) : 1;
+        if (t >= ctx.currentTime) { rhythm(id, n, t, g, false); melody(id, n, 0, t, g, false); }
+        n++;
+      }
+      dest = pd;
+      if (n >= N) { clearInterval(cult.timer); cult.timer = 0; }
+    };
+    cult.timer = setInterval(pump, 50); pump();
+    return t0 + N * STEP;
+  }
+  function finish(reason) {
+    const id = cult.id;
+    cult.seq++; clearInterval(cult.timer); cult.timer = 0; clearTimeout(cult.endT);
+    if (cult.src) { try { cult.src.onended = null; cult.src.stop(ctx.currentTime + 0.35); } catch (e) { /* already stopped */ } }
+    if (cult.out) {
+      const o = cult.out, t = ctx.currentTime;
+      o.gain.cancelScheduledValues(t); o.gain.setValueAtTime(o.gain.value, t); o.gain.linearRampToValueAtTime(0, t + 0.3);
+      setTimeout(() => { try { o.disconnect(); } catch (e) { /* ignore */ } }, 500);
+    }
+    cult.src = null; cult.out = null; cult.id = null;
+    api.cultureActive = false; stLevel();
+    stripState('stop', cult.info);
+    if (id) for (const cb of cult.cbs) { try { cb(id, reason); } catch (e) { console.warn('[music] onCultureEnd', e); } }
+  }
+  /** Stop the culture clip (card closed / stop button / sound off): the soundtrack comes back over 1.5 s. */
+  function stopCulture(silent) { if (cult.id) finish(silent ? 'switch' : 'stop'); }
+  api.playCulture = playCulture;
+  api.stopCulture = () => stopCulture(false);
+  api.onCultureEnd = (cb) => { cult.cbs.add(cb); return () => cult.cbs.delete(cb); };
+  Object.defineProperty(api, 'culture', { get: () => ({ id: cult.id, real: !!(cult.info && cult.info.real), t: cult.id && ctx ? ctx.currentTime - cult.t0 : 0, dur: cult.dur }) });
+
+  // ---------------------------------------------------------------- "now playing" strip inside the card (DOM given by engine/ui.js)
+  const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ICON = { stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>', play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>' };
+  /** el = empty container in the card; the card owner (ui.js) shows / hides it. onReplay() re-plays the open card's clip. */
+  api.bindStrip = (el, onReplay) => {
+    if (cult.ui && cult.ui.el === el) { cult.ui.onReplay = onReplay; return; }
+    el.innerHTML = `<div class="play-row"><button class="play-btn" type="button"></button>`
+      + `<div class="play-meta"><div class="play-now"><span>${esc(PLAY_STR.nowPlaying.zh)}</span> <span dir="rtl" lang="ar">${esc(PLAY_STR.nowPlaying.ar)}</span></div>`
+      + `<div class="play-zh"></div><div class="play-py"></div><div class="play-ar" dir="rtl" lang="ar"></div></div>`
+      + `<a class="play-src" target="_blank" rel="noopener"><span>${esc(PLAY_STR.source.zh)}</span><span dir="rtl" lang="ar">${esc(PLAY_STR.source.ar)}</span></a></div>`
+      + `<div class="play-bar"><i></i></div>`;
+    cult.ui = { el, onReplay, btn: el.querySelector('.play-btn'), bar: el.querySelector('.play-bar i'), srcA: el.querySelector('.play-src'),
+      zh: el.querySelector('.play-zh'), py: el.querySelector('.play-py'), ar: el.querySelector('.play-ar') };
+    cult.ui.btn.addEventListener('click', () => {
+      if (cult.id) api.stopCulture(); else if (cult.ui.onReplay) cult.ui.onReplay();
+    });
+    stripState('stop', null);
+  };
+  function stripState(state, info) {
+    const u = cult.ui; if (!u) return;
+    const on = state !== 'stop';
+    u.el.classList.toggle('playing', on); u.el.classList.toggle('loading', state === 'load');
+    u.btn.innerHTML = on ? ICON.stop : ICON.play;
+    const lab = on ? PLAY_STR.stop : PLAY_STR.play;
+    u.btn.setAttribute('aria-label', `${lab.zh} · ${lab.ar}`);
+    if (info) {
+      u.zh.textContent = info.title.zh || ''; u.py.textContent = info.title.py || ''; u.ar.textContent = info.title.ar || '';
+      u.srcA.hidden = !info.src; if (info.src) u.srcA.href = info.src;
+    } else if (state === 'stop') { u.zh.textContent = u.py.textContent = u.ar.textContent = ''; u.srcA.hidden = true; }
+    // progress: one CSS transition to the clip's end (no per-frame JS)
+    const bar = u.bar; bar.style.transition = 'none';
+    if (state === 'play') {
+      const k = Math.min(1, Math.max(0, (ctx.currentTime - cult.t0) / (cult.dur || 1)));
+      bar.style.transform = `scaleX(${k.toFixed(4)})`; void bar.offsetWidth;
+      bar.style.transition = `transform ${Math.max(0.1, (1 - k) * cult.dur).toFixed(2)}s linear`; bar.style.transform = 'scaleX(1)';
+    } else bar.style.transform = 'scaleX(0)';
+  }
+  for (const id of REGION_ORDER) api.voices[id] = { lead: LEAD[id] };
+  if (hub && hub.onMute) hub.onMute(onMute);
+  if (app && app.ui && app.ui.onMode) app.ui.onMode(() => { if (st.gain && !hub.muted) stLevel(); });   // ceremony in / out
   return api;
 }
 

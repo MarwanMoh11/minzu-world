@@ -66,7 +66,11 @@ export async function create(ctx) {
   const bench = proxy('bench', new THREE.BoxGeometry(2.7, 0.5, 1.6).translate(0, 0.25, 0.35), placeM(ELDERS.b, ELDERS.r));
   hotspots.push({ key: 'jishi', target: bench, offset: v(0, 1.0, 0.3), radius: 3, view: viewFrom(ELDERS.b, 0.6) });
   const square = new THREE.Object3D(); square.name = 'market-square'; group.add(square);
-  hotspots.push({ key: 'jishi', target: square, offset: v(0, 2, 0), radius: 22, view: [0, 0.8, 1] });
+  // the plaza centre itself is tappable for 集市 (a low invisible drum over the mosaic medallion): before, a centre tap fell through
+  // the (non-pickable) floor onto the band platform / a stroller behind it. Low (0.6 m) so it never shadows the band or people.
+  const centre = proxy('market-centre', new THREE.CylinderGeometry(4.5, 4.5, 0.6, 12).translate(0, 0.3, 0), new THREE.Matrix4());
+  centre.userData.hotspot = 'jishi';
+  hotspots.push({ key: 'jishi', target: square, offset: v(0, 0.4, 0), radius: 22, view: [0, 0.8, 1] });
 
   ctx.onTier((t) => people.setTier(t));
 

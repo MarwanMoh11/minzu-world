@@ -56,6 +56,7 @@ export function createUI(app) {
     }
     card.style.setProperty('--drag', '0px');
     card.classList.add('open'); card.setAttribute('aria-hidden', 'false');
+    cultureMusic(cardId, c);
     body.classList.add('card-open');
     measure();
     $('#hint').classList.remove('on');
@@ -78,6 +79,25 @@ export function createUI(app) {
     }
     return true;
   }
+  // W4 (AUDIO-ENGINE): a card with theme 'music' plays that culture's music (features/music.js ducks the soundtrack) and
+  // shows the "now playing" strip; any other card / closing stops it. A tap is a user gesture, so sound is turned on.
+  function cultureMusic(cardId, c) {
+    const mu = app.features.music;
+    let el = card.querySelector('.play');
+    if (!el) { el = document.createElement('div'); el.className = 'play'; el.hidden = true; card.querySelector('.card-actions').before(el); }
+    if (!mu || !mu.playCulture || c.theme !== 'music') { el.hidden = true; if (mu && mu.cultureActive) mu.stopCulture(); return; }
+    const go = () => {
+      const A = app.audio, ua = navigator.userActivation;
+      if (A.muted || !A.unlocked) {
+        if (ua && !ua.isActive) return;                               // opened by code (tour, traveller), not a tap: leave sound off
+        A.unlock(); A.setMuted(false); btnSound.classList.remove('pulse'); syncSound();
+      }
+      mu.playCulture(cardId).catch((e) => console.warn('[ui] culture music failed', e));
+    };
+    if (mu.bindStrip) mu.bindStrip(el, () => { if (current === cardId) go(); });
+    el.hidden = false;
+    go();
+  }
   function runAction(ns, act, cardId) {
     try {
       if (ns === 'traveller' || ns === 'ceremony') { const ft = app.features[ns]; if (ft && ft.onAction) ft.onAction(act, cardId); }
@@ -90,6 +110,7 @@ export function createUI(app) {
     card.style.setProperty('--drag', '0px');
     body.classList.remove('card-open');
     const was = current; current = null;
+    { const mu = app.features.music, el = card.querySelector('.play'); if (mu && mu.cultureActive) mu.stopCulture(); if (el) el.hidden = true; }
     app.cam.stopTrack();
     if (returnCam && savedPose && mode === 'explore') app.cam.flyTo(savedPose.p, savedPose.t, { dur: 1.9, raw: true });
     savedPose = null;
@@ -200,6 +221,7 @@ export function createUI(app) {
   $('#btn-compare').addEventListener('click', () => safe(() => { const c = feat('compare'); if (!c) return; closeCard(false); closeMenu(); if (c.active) c.close(); else c.open(); }));
   $('#btn-traveller').addEventListener('click', () => safe(() => { const t = feat('traveller'); if (!t) return; closeCard(false); closeMenu(); if (t.active) t.stop(); else t.start(); }));
   $('#btn-ceremony').addEventListener('click', () => safe(() => { const c = feat('ceremony'); closeCard(false); closeMenu(); if (c && c.dockPress) c.dockPress(); }));
+  $('#btn-tour').addEventListener('click', () => safe(() => { const t = feat('tour'); closeMenu(); if (t && t.dockPress) t.dockPress(); }));
   const btnSound = $('#btn-sound');
   btnSound.classList.add('pulse');
   btnSound.addEventListener('click', () => {
@@ -216,7 +238,7 @@ export function createUI(app) {
     const prev = mode; mode = m;
     body.classList.remove(`mode-${prev}`); body.classList.add(`mode-${m}`);
     body.classList.toggle('mode-x', m !== 'explore' && m !== 'intro');
-    for (const id of ['compare', 'traveller', 'ceremony']) $(`#btn-${id}`).classList.toggle('active', m === id);
+    for (const id of ['compare', 'traveller', 'ceremony', 'tour']) $(`#btn-${id}`).classList.toggle('active', m === id);
     if (m === 'ceremony') { closeCard(false); closeMenu(); setDock(false); } else if (prev === 'ceremony' && m === 'explore') setDock(true);
     for (const cb of [...modeCbs]) { try { cb(m, prev); } catch (e) { console.warn('[ui] onMode callback failed', e); } }
   }
@@ -269,7 +291,13 @@ export function createUI(app) {
   }
   function hint(ms = 12000) { const h = $('#hint'); h.classList.add('on'); setTimeout(() => h.classList.remove('on'), ms); }
 
-  addEventListener('resize', () => { if (current) measure(); });
+  // rotation / resize: the card and travel panels jump to their new layout (portrait sheet ↔ landscape side panel) instead of
+  // sliding across the screen, which also left them outside the viewport for a moment on slow phones
+  let rsT = 0;
+  addEventListener('resize', () => {
+    body.classList.add('resizing'); clearTimeout(rsT); rsT = setTimeout(() => body.classList.remove('resizing'), 400);
+    if (current) measure();
+  });
 
   return {
     openCard, closeCard, cardDims, layout: layoutName, hint, openMenu, closeMenu, syncSound, syncTime,

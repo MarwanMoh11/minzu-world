@@ -28,14 +28,15 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
 
   // ---------------------------------------------------------------- content (small, at boot: cards must open anywhere)
   const contentIds = ids.filter((id) => id !== 'stub');
+  const FEAT_CONTENT = ['traveller', 'ceremony', 'traffic']; // feature card namespaces (cards open anywhere)
   const [cont, feat] = await Promise.all([
     Promise.allSettled(contentIds.map((id) => import(`../content/${id}.js`))),
-    Promise.allSettled(['traveller', 'ceremony'].map((id) => import(`../content/${id}.js`))),
+    Promise.allSettled(FEAT_CONTENT.map((id) => import(`../content/${id}.js`))),
   ]);
   contentIds.forEach((id, i) => {
     if (cont[i].status === 'fulfilled') contents[id] = cont[i].value; else { contents[id] = {}; console.warn(`[regions] content/${id}.js failed`, cont[i].reason); }
   });
-  ['traveller', 'ceremony'].forEach((id, i) => { contents[id] = feat[i].status === 'fulfilled' ? feat[i].value : {}; });
+  FEAT_CONTENT.forEach((id, i) => { contents[id] = feat[i].status === 'fulfilled' ? feat[i].value : {}; });
   if (ids.includes('stub')) contents.stub = contents.market;
 
   // frame-sliced idle: yields to the next frame once ~6 ms of work has been done in this one
@@ -112,6 +113,7 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
         inst.group.position.copy(e.center); inst.group.name = `region-${id}`;
         inst.group.visible = false; inst.group.userData.ns = id === 'stub' ? MARKET_ID : id;
         scene.add(inst.group);
+        addBlobs(inst.group);
         e.inst = inst; e.state = 'ready';
         app.picking && app.picking.addRegion(id, inst);
         return inst;
@@ -122,6 +124,19 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
       }
     })();
     return e.promise;
+  }
+  /** Blob shadows (tier 0): every rig (by its skeleton's root bone) and every kit crowd of a region. */
+  const crowdKey = (m) => m && m.customProgramCacheKey && /^kitcrowd/.test(m.customProgramCacheKey());
+  const _bb = new THREE.Vector3();
+  function addBlobs(root) {
+    const B = app.blobs; if (!B) return;
+    root.traverse((o) => {
+      if (o.isSkinnedMesh && o.skeleton && o.skeleton.bones[0]) {
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        o.geometry.boundingBox.getSize(_bb);
+        B.track(o.skeleton.bones[0], Math.min(1.6, Math.max(0.42, Math.max(_bb.x, _bb.z) * 0.5 * o.matrixWorld.getMaxScaleOnAxis())), false);
+      } else if (o.isInstancedMesh && crowdKey(o.material)) B.trackInstances(o, 0.42);
+    });
   }
   function setShown(e, on) {
     if (e.shown === on) return;
@@ -153,6 +168,7 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     if (!e.inst) return;
     try { e.inst.dispose && e.inst.dispose(); } catch (err) { console.warn(`[regions] ${e.id}.dispose failed`, err); }
     scene.remove(e.inst.group);
+    if (app.blobs) app.blobs.untrackTree(e.inst.group);
     freeTree(e.inst.group);
     // kit textures made during this region's create() (merged-away materials, crowd palettes); disposing one another live module
     // still uses only frees GPU memory — three re-uploads it on next use
@@ -225,6 +241,8 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     /** Module if already imported (sync); use loadModule(id) to import on demand. */
     module: (id) => (R[id] ? R[id].mod : null),
     content: (id) => contents[id] || {},
+    /** Tier-0 blob shadows for a feature's rigs / kit crowds (ceremony troupes, the traveller); undo with app.blobs.untrackTree(root). */
+    addBlobs,
     instance: (id) => (R[id] ? R[id].inst : null),
     ctx: (id) => (R[id] ? R[id].ctx : null),
     /** Load (if needed) and keep it shown for 10 s (enough to fly in); → instance or null. */

@@ -211,7 +211,7 @@ export async function create(ctx) {
   for (let k = 0; k < (MOBILE ? 1 : 2); k++) strollers.push(add({ sex: k ? 'm' : 'f', variant: k, anim: 'walk', key: 'zangpao', s0: k * ptot * 0.5 }));
   if (!MOBILE) add({ sex: 'm', variant: 1, anim: 'idle', x: 48.5, z: 9.5, heading: -0.8, key: 'yak' });
 
-  const crowd = kit.crowd.createCrowd({ members: M.map((m) => ({ id: m.id, sex: m.sex, variant: m.variant, item: m.item })), anims: ANIMS, maxCount: M.length, seed: 9, castShadow: HIGH });
+  const crowd = kit.crowd.createCrowd({ members: M.map((m) => ({ id: m.id, sex: m.sex, variant: m.variant, item: m.item })), anims: ANIMS, maxCount: M.length, seed: 9, seg: MOBILE ? 4 : undefined, castShadow: HIGH });
   crowd.mesh.name = 'zang-crowd';
   crowd.mesh.userData.hotspotFor = (i) => (M[i] ? M[i].key : 'zangpao');
   M.forEach((m, i) => crowd.set(i, { x: m.x ?? 0, y: hl(m.x ?? 0, m.z ?? 0), z: m.z ?? 0, heading: m.heading, anim: m.anim, phase: m.phase ?? i * 0.37, speed: 1 }));
@@ -249,7 +249,7 @@ export async function create(ctx) {
   // ---------------------------------------------------------------- yak herd by the lake (emblem)
   const YAKS = [[40, 12, 0.4], [44.5, 7.5, 2.2], [47, 15.5, -1.0], [52, 9, 1.4], [58.5, 11.5, -2.4], [62, 4.5, 0.9],
     [60, 32, 2.8], [63, 39, -0.5], [55.5, 44, 1.9], [45, 3.5, -2.0]];
-  const herdPts = YAKS.slice(0, MOBILE ? 6 : 10).map(([x, z, ry], i) => ({ x, z, ry, s: 0.92 + ((i * 37) % 10) / 60, coat: i }));
+  const herdPts = YAKS.slice(0, MOBILE ? 8 : 10).map(([x, z, ry], i) => ({ x, z, ry, s: 0.92 + ((i * 37) % 10) / 60, coat: i }));
   const yaks = createHerd(herdPts, hl, { low: MOBILE, castShadow: HIGH });
   yaks.userData.hotspot = 'yak';
   detail.add(yaks);
@@ -265,14 +265,16 @@ export async function create(ctx) {
   const grassMask = (x, z) => ground(x, z) && (hl(x, z) - level < 7 || rnd01() < 0.3);
   const nGrass = MOBILE ? 2600 : 9000;
   const grass = kit.cover.createGrass({ center: { x: 0, z: 0 }, r: 79, count: nGrass, colors: ['#566428', '#bdb06a'], height: [0.14, 0.42], mask: grassMask, heightAt: hl, seed: 21 });
+  grass.mesh.userData.hotspot = 'yak'; // pasture taps → the yak card (were taptest misses)
   detail.add(grass.mesh);
   let flowers = null;
   if (!MOBILE) {
     flowers = kit.cover.createFlowers({ center: { x: 10, z: 0 }, r: 70, count: 520, colors: [['#f0c93a', '#e6b52c'], ['#a77be0', '#9468d0'], ['#f4f0e6', '#ece6f2']], height: [0.22, 0.36], mask: grassMask, heightAt: hl, seed: 23 });
-    detail.add(flowers.mesh);
+    flowers.mesh.userData.hotspot = 'yak'; detail.add(flowers.mesh);
   }
   const rocks = kit.cover.createRocks({ center: { x: 0, z: 0 }, r: 78, count: MOBILE ? 30 : 64, colors: ['#9a8a70', '#8d877c', '#a89878', '#77736b'], height: [0.2, 1.3], heightAt: hl, seed: 25,
     mask: (x, z) => ground(x, z) && Math.hypot(x - 10, z + 10) > 24 && Math.hypot(x - hx, z - hz) > 14 });
+  rocks.mesh.userData.hotspot = 'yak';
   detail.add(rocks.mesh);
   const shore = kit.cover.createRocks({ center: { x: lake.x, z: lake.z }, r: lake.r + 3, rMin: lake.r - 0.4, count: MOBILE ? 24 : 46, colors: ['#c9c2b4', '#a39a8c', '#e0dace', '#8d877c'], height: [0.12, 0.55], heightAt: hl, seed: 27 });
   shore.mesh.name = 'zang-lake-shore'; shore.mesh.userData.hotspot = 'lake';

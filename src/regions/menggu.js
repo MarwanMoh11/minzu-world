@@ -2,12 +2,12 @@
 // Scene assembly = menggu main.js (ger + explode, distant gers, naadam horses, archer, 马头琴, ovoo/哈达, sheep) + plug-ins
 // people / fauna / camp + steppe cover — no camera / UI / hotspot DOM (core does that). Local coords: ger at (0,0), door +z.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { setCtx, heightAt, LOW } from './menggu/local.js';
 import { createGer, collapseStatic, bakeSkinned, bakeStatic, getAtlas } from './menggu/ger.js';
 import { createHorses } from './menggu/horses.js';
 import { createOvoo, createArcher, createMatouqin, createSheep, mergePainted, G, T, extraUpdaters } from './menggu/props.js';
 import { createGrass, createFlowers, createRocks, createWorn } from './menggu/steppe.js';
-import { Ambience } from './menggu/audio.js';
 import * as people from './menggu/people.js';
 import * as fauna from './menggu/fauna.js';
 import * as camp from './menggu/camp.js';
@@ -18,23 +18,6 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 // distant camp: r 70–80, clear of the race track, camel loop, ovoo hill, lake, roadIn and cart track
 const CAMP = [[62, -36, -0.5], [28, -71, 0.3], [-71, 22, 1.2], [70, -10, 0.2], [-47, 58, 0.6]];
-
-// ---------- region ambience (menggu audio.js), registered once per page ----------
-const AMB = { inst: null, night: 0, race: 0, fire: 0, registered: false };
-function registerAmbience(ctx) {
-  if (AMB.registered || !ctx.audio || !ctx.audio.registerAmbience) return;
-  AMB.registered = true;
-  ctx.audio.registerAmbience('menggu', (hub) => {
-    const a = new Ambience();
-    const output = a.attach(hub.ctx);
-    AMB.inst = a;
-    return {
-      output, music: true,
-      update(level) { a.quiet = level < 0.02; a.setState(AMB.night, AMB.race, AMB.fire); },
-      stop() { a.detach(); AMB.inst = null; },
-    };
-  });
-}
 
 /** The distant camp as ONE draw call: felt walls/roofs + red caps/doors, vertex colours, warm felt glow at night. */
 function distantCamp(ctx, n) {
@@ -106,7 +89,7 @@ export async function create(ctx) {
   // ---------- ground cover ----------
   extraUpdaters.length = 0;   // module-level list: drop tickers of a previously disposed instance
   // phones build the tier-1 cover and show a share of it by tier (tier 0 = struggling phone: ~60 %)
-  const grass = createGrass(MOB ? 11000 : 30000, MOB ? 46 : 76);
+  const grass = createGrass(MOB ? 9000 : 30000, MOB ? 46 : 76);
   const rocks = createRocks(MOB ? 40 : 110);
   group.add(grass, createWorn(), rocks);
   const flowers = createFlowers(MOB ? 900 : 3000, MOB ? 48 : 72);
@@ -131,7 +114,7 @@ export async function create(ctx) {
   await ctx.idle();
 
   // ---------- naadam horses ----------
-  const horses = createHorses(MOB ? 3 : 5);
+  const horses = createHorses(MOB ? 2 : 5);   // phones: 2 racers (each a skinned draw call)
   group.add(horses.group);
   if (MOB) {
     horses.update(0.016, 0); horses.freezeRiders();   // jockeys fused into their horses (1 call each, no rider rig)
@@ -189,6 +172,27 @@ export async function create(ctx) {
     } catch (err) { console.warn(`[menggu] ${name} create failed`, err); }
     await ctx.idle();
   }
+  // phones: the 搏克 ring's trampled-earth disc (vertex-alpha, like the worn ground) rides in the worn mesh (−1 draw call)
+  if (MOB) {
+    const worn = group.children.find((o) => o.name === 'worn');
+    let disc = null;
+    detail.traverse((o) => { if (!disc && o.isMesh && o.renderOrder === -1 && o.material.transparent && o.geometry.attributes.color?.itemSize === 4) disc = o; });
+    if (worn && disc) {
+      group.updateMatrixWorld(true);
+      const g = disc.geometry.clone().applyMatrix4(new THREE.Matrix4().copy(worn.matrixWorld).invert().multiply(disc.matrixWorld));
+      const mg = mergeGeometries([worn.geometry, g], false);
+      if (mg) { worn.geometry.dispose(); worn.geometry = mg; disc.removeFromParent(); disc.geometry.dispose(); disc.material.dispose(); }
+      g.dispose();
+    }
+  }
+  // invisible pick proxies (material.visible = false → no draw call) for hotspots whose target has no mesh of its own
+  // (哈达 on the ovoo, campfire, 勒勒车 anchors) and the 搏克 ring ground (its disc rides in the worn mesh on phones)
+  const PROXY = new THREE.MeshBasicMaterial({ visible: false });
+  const pickProxy = (key, geo, y) => { const h = hotspots.find((q) => q.key === key); if (!h) return; const m = new THREE.Mesh(geo, PROXY); m.position.y = y; m.userData.hotspot = key; m.name = `pick-${key}`; h.target.add(m); };
+  pickProxy('hadag', new THREE.SphereGeometry(1.1, 6, 4), 0);
+  pickProxy('campfire', new THREE.CylinderGeometry(1.3, 1.3, 3.2, 8), 1.6);   // tall: the card frames the fire 2 m up
+  pickProxy('lele', new THREE.CylinderGeometry(1.7, 1.7, 2.6, 8), 1.3);
+  pickProxy('boke', new THREE.CylinderGeometry(4.0, 4.0, 0.3, 12), 0.15);
   // no extra lights on phones; one at most on desktop (the campfire)
   group.traverse((o) => { if (o.isPointLight && (MOB || !o.parent || o.parent === ger.root)) { o.visible = false; o.intensity = 0; } });
 
@@ -222,8 +226,6 @@ export async function create(ctx) {
   if (ctx.onTier) ctx.onTier(setTier);
   // lod 1: everything marked lod1Hide (grass, rocks, eagles, gazelles, caravan) + the ger's small parts
   const lod1Hide = []; group.traverse((o) => { if (o.userData.lod1Hide) lod1Hide.push(o); });
-  registerAmbience(ctx);
-  const tmp = new THREE.Vector3(), FIRE = V(-4, ctx.hl(-4, 10), 10);
 
   function update(time, dt, night, view) {
     dt = Math.min(dt || 0.016, 0.1);
@@ -249,13 +251,6 @@ export async function create(ctx) {
     for (const p of plugins) {
       if (!p.ok || !p.r.update || (lod && p.name !== 'fauna')) continue;
       try { p.r.update(time, dt, night); } catch (err) { p.ok = false; console.warn(`[menggu] ${p.name} update failed`, err); }
-    }
-    // ambience inputs (menggu main.js: race visible + near, fire proximity)
-    if (view && view.camLocal) {
-      horses.lead(tmp);
-      const hd = tmp.distanceTo(view.camLocal);
-      AMB.night = night; AMB.race = THREE.MathUtils.clamp(1.2 - hd / 90, 0, 1);
-      AMB.fire = THREE.MathUtils.clamp(1.15 - view.camLocal.distanceTo(FIRE) / 60, 0.3, 1);
     }
   }
 

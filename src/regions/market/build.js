@@ -191,6 +191,8 @@ const STALL = {
       A(TG(G.sph(0.19, 9), x, 0.92, 0.82, 0, 0, 0, 1, 0.32, 1), c);
     });
     for (let i = 0; i < (lo ? 3 : 6); i++) A(TG(G.sph(0.06, lo ? 5 : 7), 0.6 + (i % 3) * 0.13, 1.23 + Math.floor(i / 3) * 0.08, -0.95 + (i % 2) * 0.05), '#a8202a'); // pomegranates
+    // trade goods: folded bolts of 艾德莱斯 atlas silk on the shelf
+    ['#C8102E', '#E8B90C', '#1B7F5B'].forEach((c, i) => { A(TG(G.box(0.4, 0.085, 0.4), 1.3, 1.22 + i * 0.09, -0.95, 0, i * 0.08, 0), c); A(TG(G.box(0.41, 0.02, 0.41), 1.3, 1.22 + i * 0.09, -0.95, 0, i * 0.08, 0), i === 1 ? '#C8102E' : '#f2ead8'); });
   },
   menggu({ A, Fp, food, lo }, G, TG) {
     posts4(A, G, TG, 2.0, 1.15, 2.5, '#5a3218', 0.06);
@@ -240,6 +242,9 @@ const STALL = {
     steam(-0.95, 1.25, 0.82);
     for (let i = 0; i < 5; i++) A(TG(G.lathe([[0, 0], [0.06, 0.005], [0.08, 0.06], [0.075, 0.065]], 10), 0.0 + i * 0.18, 0.88, 0.8), '#f1ece0'); // empty bowls
     A(TG(G.box(3.6, 0.05, 0.45), 0, 1.05, -1.0), '#6a3a1e');
+    // trade goods on the back shelf: rolled silk bolts and paper-wrapped tea cakes
+    ['#a8231d', '#2f6b4f', '#D9A441'].forEach((c, i) => A(TG(G.cyl(0.085, 0.085, 0.44, lo ? 6 : 8), -1.35 + i * 0.2, 1.165, -1.0, Math.PI / 2, 0, 0), c));
+    for (let i = 0; i < 8; i++) A(TG(G.cyl(0.1, 0.1, 0.032, 10), 0.75 + Math.floor(i / 4) * 0.26, 1.092 + (i % 4) * 0.034, -1.0), i % 4 === 3 ? '#c8272d' : '#efe3c8');
   },
   hui({ A, Fp, food, steam, lo }, G, TG) {
     posts4(A, G, TG, 1.95, 1.1, 2.55, '#1F7A4D', 0.06);
@@ -268,6 +273,8 @@ const STALL = {
     for (let i = 0; i < 6; i++) A(TG(G.cyl(0.1, 0.06, 0.07, 10), 0.4 + Math.floor(i / 3) * 0.3, 1.0 + (i % 3) * 0.06, -0.95), '#f4f1ea'); // stacked bowls
     A(TG(G.box(2.2, 0.05, 0.45), 0.6, 0.93, -0.95), '#d9d5cc');
     for (const x of [-0.45, 1.65]) A(TG(G.box(0.05, 0.93, 0.45), x, 0.465, -0.95), '#1F7A4D');
+    // spices on the shelf: chili, cumin, Sichuan pepper (花椒) heaped in shallow trays
+    ['#b0302a', '#c88a2a', '#6a3226'].forEach((c, i) => { const x = 1.0 + i * 0.25; A(TG(G.cyl(0.11, 0.1, 0.03, 10), x, 0.97, -0.95), '#8a5a32'); A(TG(G.cone(0.095, 0.09, 8), x, 1.03, -0.95), c); });
   },
   zang({ A, Fp, food }, G, TG) {
     // tent-cloth ridge roof
@@ -295,6 +302,8 @@ const STALL = {
     }
     for (let i = 0; i < 2; i++) { A(TG(G.sph(0.17, 8), 0.5 + i * 0.4, 0.93, 0.78, 0, i, 0, 1, 0.8, 0.85), '#6a4a2a'); A(TG(G.cyl(0.04, 0.06, 0.08, 6), 0.5 + i * 0.4, 1.08, 0.78), '#5a3a1e'); }
     food('tsampa', 1.3, 0.86, 0.85);
+    // 茶砖 brick tea (for butter tea; traded on the 茶马古道), stacked and tied with bamboo strips
+    for (let i = 0; i < 4; i++) { const x = 0.0 + (i % 2) * 0.05, y = 0.84 + i * 0.075; A(TG(G.box(0.26, 0.07, 0.16), x, y, 0.88, 0, (i % 2) * 0.12, 0), '#4a2e1a'); A(TG(G.box(0.03, 0.072, 0.165), x, y, 0.88, 0, (i % 2) * 0.12, 0), '#c8a874'); }
     Fp(TG(G.lathe([[0, 0], [0.09, 0.01], [0.12, 0.1], [0.09, 0.2], [0.05, 0.23], [0.06, 0.26], [0, 0.27]], 12), 1.3, 0.8, 0.6), '#b0703a', 0.85);
     // butter-tea churn (wooden cylinder, brass bands, plunger)
     A(TG(G.cyl(0.1, 0.11, 0.95, 10), -1.95, 0.475, 1.05), '#9a6a3a');

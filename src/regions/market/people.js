@@ -7,7 +7,7 @@ import { skeleton } from '../../kit/human.js';
 import { resolveCostume } from '../../kit/costumes.js';
 import { REGION_ORDER, PHONE_CAPS } from '../../contracts.js';
 import { polar, faceCentre, bearingOf, laneDist, LANES, LANE_HALF, specJS, specGLSL, ss, wrapDeg, D2R, placeM } from './util.js';
-import { BAND, TABLES, TABLE_R, ELDERS, KIDS } from './build.js';
+import { BAND, TABLES, TABLE_R, ELDERS, KIDS, STALL_R, STALL_OFF, STALL_S } from './build.js';
 
 // ---------------------------------------------------------------- custom anims (bone-local XYZ eulers, kit conventions)
 const SPECS = {
@@ -52,8 +52,47 @@ const SPECS = {
     thighL: ['0', '0', '0.04'], kneeL: ['0.12+0.1*k', '0', '0'],
     armL: ['-0.2', '0', '0.6+0.35*k'], armR: ['-0.2', '0', '-0.6-0.35*k'], elbowL: ['-0.4', '0', '0'], elbowR: ['-0.4', '0', '0'],
   },
+  // ---- trade loops (4 s cycle; vendor 'sell' and buyer 'buy' share one clock so the goods change hands in step)
+  sell: { // vendor: reaches back to the goods, then holds them out over the counter with both hands, nods
+    v: [['u', 'mod(t, 4.0)'], ['r', 'smoothstep(0.9, 1.5, u)*(1.0-smoothstep(2.6, 3.2, u))'], ['g', 'smoothstep(0.0, 0.5, u)*(1.0-smoothstep(0.6, 1.0, u))']],
+    spine: ['0.06+0.1*r+0.12*g', '0.25*g', '0'], chest: ['0.04*r', '0', '0'], head: ['0.12+0.1*r-0.05*g', '0.1*sin(t*0.6)', '0'],
+    armL: ['-0.35-0.75*r-0.4*g', '-0.15', '0.15'], elbowL: ['-1.35+0.85*r', '0', '0'], handL: ['0', '0', '-0.3*r'],
+    armR: ['-0.35-0.75*r-0.4*g', '0.15', '-0.15'], elbowR: ['-1.35+0.85*r', '0', '0'], handR: ['0', '0', '0.3*r'],
+    kneeL: ['0.05', '0', '0'], kneeR: ['0.05', '0', '0'],
+  },
+  buy: { // buyer: points at the goods, then takes them in both hands and draws them in
+    v: [['u', 'mod(t, 4.0)'], ['pt', 'smoothstep(0.0, 0.3, u)*(1.0-smoothstep(0.8, 1.1, u))'], ['r', 'smoothstep(1.3, 1.8, u)*(1.0-smoothstep(2.9, 3.5, u))']],
+    spine: ['0.04+0.06*r', '0', '0'], head: ['0.18-0.08*pt', '0.12*sin(t*0.5)', '0'],
+    armR: ['-0.25-1.0*pt-0.65*r', '0.1-0.05*pt', '-0.12'], elbowR: ['-0.3-0.1*pt-0.6*r', '0', '0'], handR: ['0', '0', '0.25*r'],
+    armL: ['-0.1-0.75*r', '-0.15*r', '0.12'], elbowL: ['-0.2-0.75*r', '0', '0'], handL: ['0', '0', '-0.25*r'],
+    thighL: ['0', '0', '0.03'], thighR: ['0', '0', '-0.03'], kneeL: ['0.06*pt', '0', '0'],
+  },
+  arrange: { // vendor bent over the counter, hands moving goods left and right
+    v: [['a', 'sin(t*1.3)'], ['b', 'sin(t*1.3+1.2)']],
+    spine: ['0.3', '0.1*a*amp', '0'], chest: ['0.12', '0', '0'], head: ['0.25', '0.15*a*amp', '0'],
+    armL: ['-0.85-0.12*b*amp', '-0.1', '0.22+0.18*a*amp'], elbowL: ['-0.7', '0', '0'],
+    armR: ['-0.85+0.12*a*amp', '0.1', '-0.22+0.18*b*amp'], elbowR: ['-0.7', '0', '0'],
+    kneeL: ['0.08', '0', '0'], kneeR: ['0.08', '0', '0'],
+  },
+  weigh: { // 杆秤: right fist holds the steelyard's hanging cord up at eye level (static mesh placed by FK), eyes on the beam
+    v: [['s', 'sin(t*0.8)']],
+    spine: ['0.02', '0', '0'], head: ['-0.05+0.03*s*amp', '0.35', '0.05'],
+    armR: ['-1.25', '0.3', '-0.32'], elbowR: ['-1.0', '0', '0'], handR: ['0', '0', '0'],
+    armL: ['-0.55', '-0.35', '0.2'], elbowL: ['-1.5', '0', '0'], handL: ['0', '0', '-0.2'],
+    kneeL: ['0.05+0.04*s*amp', '0', '0'], kneeR: ['0.05', '0', '0'],
+  },
 };
 const KICK_P = 2.7, KICK_GAP = 0.9, KICK_PEAK = 0.18;
+// one vendor per stall (stall-local x, z behind the counter; the stall's own culture) + cross-culture buyers in front
+const TRADE = {
+  weiwuer: { anim: 'weigh', sex: 'm', vx: 0.75, buyer: { id: 'han', sex: 'f', anim: 'buy' } },     // dried fruit weighed on a 杆秤
+  menggu: { anim: 'sell', sex: 'f', vx: 0.2, buyer: { id: 'zang', sex: 'm', anim: 'buy' } },       // dairy / felt
+  han: { anim: 'arrange', sex: 'm', vx: 0.45, buyer: { id: 'weiwuer', sex: 'm', anim: 'buy' } },   // silk, tea, 饺子
+  hui: { anim: 'sell', sex: 'm', vx: 0.35, buyer: { id: 'menggu', sex: 'f', anim: 'buy' } },       // spices, 油香
+  zang: { anim: 'sell', sex: 'f', vx: -0.4, buyer: { id: 'man', sex: 'm', anim: 'buy' } },         // tea bricks, tsampa
+  man: { anim: 'arrange', sex: 'f', vx: 0.0, buyer: { id: 'hui', sex: 'm', anim: 'buy' } },        // 萨其马, 粘豆包
+};
+const BUYERS_PHONE = ['weiwuer', 'zang'];
 
 // band, left → right as seen from the south (canonical order); instrument = crowd item or a static mesh placed by FK
 const BAND_P = [
@@ -88,7 +127,7 @@ export function buildPeople(ctx, cardOf) {
   const elderX = MOBILE ? [-0.45, 0.45] : [-0.8, 0, 0.8], eh = faceCentre(...polar(ELDERS.b, ELDERS.r));
   ['hui', 'menggu', 'man'].slice(0, elderX.length).forEach((id, j) => {
     v.set(elderX[j], 0, 0.02).applyMatrix4(EM);
-    add({ id, sex: j === 1 ? 'f' : 'm', variant: 2, scale: 0.96 }, { kind: 'elder', key: cardOf(id, 'clothing'), x: v.x, y: 0, z: v.z, h: eh + (j - 1) * 0.25, anim: 'sit', speed: 0.8, phase: j * 2.1, amp: 1.4 });
+    add({ id, sex: j === 1 ? 'f' : 'm', variant: 2, scale: 0.96 }, { kind: 'elder', key: 'jishi', /* elders on the bench = the bench's 集市 scene (they hid its hotspot) */ x: v.x, y: 0, z: v.z, h: eh + (j - 1) * 0.25, anim: 'sit', speed: 0.8, phase: j * 2.1, amp: 1.4 });
   });
   // families of different cultures at shared tables
   TABLES.slice(0, MOBILE ? 1 : 3).forEach((T, ti) => {
@@ -100,6 +139,16 @@ export function buildPeople(ctx, cardOf) {
         { kind: 'table', key: 'tongzhuo', x: v.x, y: 0, z: v.z, h: Math.atan2(c.x - v.x, c.z - v.z), anim: 'sit', speed: 0.9, phase: k * 1.7 + ti, amp: 1.5 });
     });
   });
+  // traders: a vendor behind every counter, buyers of other cultures at some stalls (static roles; one clock per stall pair)
+  LANES.forEach(({ id, b }, si) => {
+    const T = TRADE[id], SM = placeM(b + STALL_OFF, STALL_R, 0, 0, STALL_S), sh = faceCentre(...polar(b + STALL_OFF, STALL_R)), ph = si * 0.83;
+    v.set(T.vx, 0, 0.02).applyMatrix4(SM);
+    add({ id, sex: T.sex, variant: 0 }, { kind: 'vendor', key: cardOf(id, 'food'), x: v.x, y: 0, z: v.z, h: sh, anim: T.anim, speed: 1, phase: ph, amp: 1, stall: id });
+    if (MOBILE && !BUYERS_PHONE.includes(id)) return;
+    const B = T.buyer;
+    v.set(T.vx + 0.15, 0, 1.92).applyMatrix4(SM);
+    add({ id: B.id, sex: B.sex, variant: 1 + (si % 2), item: si % 2 ? 'basket' : undefined }, { kind: 'buyer', key: cardOf(B.id, 'clothing'), x: v.x, y: 0, z: v.z, h: sh + Math.PI - 0.12, anim: B.anim, speed: 1, phase: ph, amp: 1, stall: id });
+  });
   const nStatic = members.length;
   // wanderers (+ chatting pairs at lane mouths)
   const nW = MOBILE ? 18 : 32, pairLanes = MOBILE ? ['weiwuer'] : ['weiwuer', 'han'];
@@ -107,7 +156,7 @@ export function buildPeople(ctx, cardOf) {
   for (let i = 0; i < nW; i++) {
     const id = REGION_ORDER[i % 6], sex = (i + Math.floor(i / 6)) % 2 ? 'f' : 'm';
     const kid = i % 7 === 3, elder = i % 9 === 5;
-    const m = { id, sex, variant: Math.floor(R() * 4), scale: kid ? 0.68 + R() * 0.08 : elder ? 0.96 : 0.97 + R() * 0.07, item: i % 8 === 2 ? 'basket' : undefined };
+    const m = { id, sex, variant: Math.floor(R() * 4), scale: kid ? 0.68 + R() * 0.08 : elder ? 0.96 : 0.97 + R() * 0.07, item: i % 4 === 2 ? 'basket' : i % 5 === 1 && !kid ? 'bundle' : undefined };
     const w = { inner: R() < 0.62 };
     const pi = Math.floor(i / 2);
     if (pi < pairLanes.length) {
@@ -119,7 +168,8 @@ export function buildPeople(ctx, cardOf) {
     }
     w.speed = w.v ? w.v / 1.25 : 1;
     W.push(w);
-    add(m, { kind: 'walker', key: cardOf(id, 'clothing'), w, anim: w.fixed ? 'idle' : 'walk', phase: R() * 10, speed: w.speed });
+    w.gait = m.item === 'bundle' ? 'carry' : 'walk'; // a cloth bundle of goods held in both hands
+    add(m, { kind: 'walker', key: cardOf(id, 'clothing'), w, anim: w.fixed ? 'idle' : w.gait, phase: R() * 10, speed: w.speed });
   }
 
   const anims = Object.fromEntries(Object.entries(SPECS).map(([k, s]) => [k, specGLSL(s)]));
@@ -144,7 +194,8 @@ export function buildPeople(ctx, cardOf) {
   };
   // tier 0 phones: 24 people (band 6, kids 3, elders 2, one table 4, 9 strollers) — under PHONE_CAPS.marketCrowd[0] = 30 because one
   // kit crowd member costs ≈ 1.4k tris even at seg 4 (24 → ≈ 33k of the market's phone triangle budget)
-  const caps = [Math.min(24, PHONE_CAPS.marketCrowd[0]), PHONE_CAPS.marketCrowd[1], 99];
+  // wave 4: + 6 vendors and 2 buyers (trade life) → 27 on tier 0 (4 strollers), partly paid for by the leaner lite crowd body (human.js)
+  const caps = [Math.min(27, PHONE_CAPS.marketCrowd[0]), PHONE_CAPS.marketCrowd[1], 99];
   const setTier = (t) => crowd.setVisibleCount(Math.min(members.length, caps[Math.max(0, Math.min(2, t))]));
   setTier(ctx.tier);
 
@@ -196,6 +247,33 @@ export function buildPeople(ctx, cardOf) {
       }
       if (M) instGeos.push(kit.props.instrument(r.inst).applyMatrix4(M));
       r.debugHands = [HL.toArray(), HR.toArray()];
+    });
+    // 杆秤 steelyard in the weighing vendor's raised right fist: cord → beam (hook end towards the buyer's side), brass pan of
+    // dried apricots on the short arm, iron 秤砣 on the long arm. Static: the 'weigh' anim keeps the arm still.
+    roles.forEach((r, i) => {
+      if (r.kind !== 'vendor' || r.anim !== 'weigh') return;
+      const C = resolveCostume(members[i].id, members[i].sex, 0), sc = C.s;
+      const rig = new Rig(1); skeleton(rig, 1);
+      const B = rig.B, root = new THREE.Object3D(); root.add(B.hips);
+      const e = specJS(SPECS.weigh)(0, 0);
+      B.hips.position.set(e.hips[0], 0.98 + e.hips[1], e.hips[2]); B.hips.rotation.set(...e.hipsR);
+      for (const j of Object.keys(e.e)) if (B[j]) B[j].rotation.set(...e.e[j]);
+      const hR = new THREE.Object3D(); hR.position.set(0.004, -0.06, 0.035); B.handR.add(hR);
+      root.position.set(r.x, r.y, r.z); root.rotation.y = r.h; root.scale.setScalar(sc); root.updateMatrixWorld(true);
+      const HR = hR.getWorldPosition(new THREE.Vector3());
+      const { G, TG, mergePainted } = kit.geo, k = 0.92;
+      const g = mergePainted([
+        [G.rod([0, 0, 0], [0, -0.13 * k, 0], 0.004, 0.004, 3), '#d9c49a', 0],                        // cord
+        [G.rod([0.13 * k, -0.14 * k, 0], [-0.52 * k, -0.14 * k, 0], 0.011, 0.008, 5), '#8a5a2e', 0],   // wooden beam
+        [G.rod([0.075 * k, -0.14 * k, 0], [0.075 * k, -0.355 * k, 0], 0.003, 0.003, 3), '#cbbf9a', 0],     // pan cord
+        [TG(G.cyl(0.11, 0.08, 0.035, 10), 0.075 * k, -0.37 * k, 0), '#b8862e', 0.85],                     // brass pan
+        [TG(G.sph(0.085, 7), 0.075 * k, -0.35 * k, 0, 0, 0, 0, 1, 0.35, 1), '#d98a3a', 0],                // apricots
+        [G.rod([-0.36 * k, -0.14 * k, 0], [-0.36 * k, -0.22 * k, 0], 0.003, 0.003, 3), '#cbbf9a', 0],
+        [TG(G.cyl(0.028, 0.034, 0.06, 6), -0.36 * k, -0.25 * k, 0), '#3a3a3c', 0.6],                      // 秤砣
+      ]);
+      const X = new THREE.Vector3(Math.cos(r.h), 0, -Math.sin(r.h)), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(Math.sin(r.h), 0, Math.cos(r.h));
+      g.applyMatrix4(new THREE.Matrix4().makeBasis(X.negate(), Y, Z.negate()).setPosition(HR)); // short arm towards the vendor's right
+      instGeos.push(g);
     });
   }
 
@@ -301,7 +379,8 @@ export function buildPeople(ctx, cardOf) {
     return ss(0, 2, now - cer.since);
   };
 
-  const pa = {}, pb = {};
+  const pa = {}, pb = {}, _wp = {};
+  const traders = roles.map((r, i) => (r.kind === 'vendor' || r.kind === 'buyer' ? i : -1)).filter((i) => i >= 0);
   function update(time) {
     now = time;
     const T = cer.on && cer.t !== null ? ceremonyTime() : time;
@@ -332,14 +411,21 @@ export function buildPeople(ctx, cardOf) {
           x = tmp.x; z = tmp.z; h = tmp.h; anim = tmp.walk ? 'walk' : 'idle'; cur.set(i, { a: tmp.a, r: tmp.r });
         }
       }
-      const p = { x, z, heading: h };
-      if (r.cur !== anim || r.curSpeed !== speed) { p.anim = anim; p.speed = speed; p.phase = phase; p.amp = amp; r.cur = anim; r.curSpeed = speed; }
+      if (anim === 'walk' && w.gait === 'carry') anim = 'carry';
+      else if (anim === 'idle' && w.gait === 'carry') { anim = 'carry'; amp = 0; } // stands holding the bundle
+      const p = _wp; p.x = x; p.z = z; p.heading = h; p.anim = p.speed = p.phase = p.amp = undefined;
+      if (r.cur !== anim || r.curSpeed !== speed || r.curAmp !== amp) { p.anim = anim; p.speed = speed; p.phase = phase; p.amp = amp; r.cur = anim; r.curSpeed = speed; r.curAmp = amp; }
       crowd.set(i, p);
     }
     // children: play by day, clap for the ceremony
     for (const i of kids) {
       const r = roles[i], want = cer.on ? 'clap' : 'kick';
       if (r.cur !== want) { crowd.set(i, cer.on ? { anim: 'clap', speed: 1, phase: 0.25, heading: faceCentre(r.x, r.z) } : { anim: 'kick', speed: 1, phase: r.phase, heading: r.h }); r.cur = want; }
+    }
+    for (const i of traders) {
+      if (i >= crowd.count) continue;
+      const r = roles[i], want = cer.on ? 'clap' : r.anim;
+      if (r.cur !== want) { crowd.set(i, cer.on ? { anim: 'clap', speed: 1, phase: 0.25, heading: faceCentre(r.x, r.z) } : { anim: r.anim, speed: 1, phase: r.phase, heading: r.h }); r.cur = want; }
     }
     shuttle.visible = !cer.on;
     if (shuttle.visible) shuttleAt(T);

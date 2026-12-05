@@ -42,8 +42,9 @@ export function buildBody(A, o) {
   A('head', TG(G.sph(0.075, seg), 0, 0.036, 0.024, 0, 0, 0, 0.97, 0.85, 1), 'skin');
   A('head', TG(G.sph(0.02, 5), 0, 0.084, 0.1, 0.3, 0, 0, 0.75, 1.45, 1), 'skin');
   const lite = crowd && seg <= 5; // crowd at phone seg: skip face micro-detail (unreadable at crowd distance)
+  const sf = lite ? 4 : s6, rs = lite ? 3 : 4; // lite crowd: 4-sided feet, robe one facet leaner (≈ −70 tris/person)
   for (const [, sx] of SIDES) {
-    A('head', lite ? TG(G.box(0.02, 0.008, 0.01), sx * 0.034, 0.112, 0.093) : TG(G.sph(0.013, 5), sx * 0.034, 0.112, 0.089, 0, 0, 0, 1.3, 0.5, 0.55), '#120d0b');
+    A('head', lite ? TG(G.box(0.024, 0.011, 0.01), sx * 0.034, 0.112, 0.094) : TG(G.sph(0.013, 5), sx * 0.034, 0.112, 0.089, 0, 0, 0, 1.3, 0.5, 0.55), '#120d0b');
     A('head', TG(G.box(0.038, 0.008, 0.012), sx * 0.036, 0.131, 0.092, 0, 0, sx * -0.14), 'hair');
     if (!lite) A('head', TG(G.sph(0.024, 5), sx * 0.094, 0.098, 0, 0, 0, 0, 0.42, 1, 0.75), 'skin');
     if (!crowd) A('head', TG(G.sph(0.022, 5), sx * 0.05, 0.07, 0.078, 0, 0, 0, 1.0, 0.75, 0.6), 'skin');
@@ -102,10 +103,10 @@ export function buildBody(A, o) {
     const r = (t) => ROBE.r0 + (flare - ROBE.r0) * t, y = (t) => ROBE.top - ROBE.span * t;
     const rows = ts.map((t) => t * len);
     if (has('robe')) {
-      const geo = G.lathe(rows.map((t) => [r(t), y(t)]).reverse(), seg + 4);
+      const geo = G.lathe(rows.map((t) => [r(t), y(t)]).reverse(), seg + rs);
       TG(geo, 0, 0, 0, 0, 0, 0, 1.15 * g, 1, 0.95 * g);
       A('hips', geo, 'robe', 0, P('robe'), 'robe', (yy) => (ROBE.top - yy) / ROBE.span);
-      const hem = G.cyl(r(len) + 0.004, r(len) + 0.002, 0.05, seg + 4, true);
+      const hem = G.cyl(r(len) + 0.004, r(len) + 0.002, 0.05, seg + rs, true);
       TG(hem, 0, y(len) + 0.025, 0, 0, 0, 0, 1.15 * g, 1, 0.95 * g);
       A('hips', hem, 'trim', 0, 0, 'robe', () => (crowd ? 1 : len));
     }
@@ -124,7 +125,7 @@ export function buildBody(A, o) {
     A('elbow' + k, G.lathe([[0, -0.25], [0.042, -0.24], [0.048, -0.12], [0.052, 0], [0, 0.03]], seg), 'sleeve', 0, P('sleeve'));
     A('elbow' + k, TG(G.cyl(0.056, 0.052, 0.04, seg, true), 0, -0.225, 0), 'trim');
     A('hand' + k, TG(G.sph(1, seg), 0, -0.072, 0.004, 0, 0, 0, 0.04, 0.08, 0.03), 'skin');
-    A('hand' + k, TG(G.sph(1, 5), sx * -0.004, -0.045, 0.03, -0.5, 0, 0, 0.015, 0.034, 0.015), 'skin');
+    if (!lite) A('hand' + k, TG(G.sph(1, 5), sx * -0.004, -0.045, 0.03, -0.5, 0, 0, 0.015, 0.034, 0.015), 'skin'); // thumb (sub-pixel in crowds)
     if (has('sleevesBroad')) { // wide hanging sleeves (hanfu)
       A('elbow' + k, TG(G.lathe([[0.15, -0.3], [0.15, -0.22], [0.12, -0.08], [0.07, 0.04]], seg + 2), 0, 0, -0.04, 0, 0, 0, 0.75, 1, 1.15), 'sleeve', 0, P('sleeve'), 'sleevesBroad');
       A('elbow' + k, TG(G.cyl(0.152, 0.152, 0.035, seg + 2, true), 0, -0.29, -0.04, 0, 0, 0, 0.75, 1, 1.15), 'trim', 0, 0, 'sleevesBroad');
@@ -140,8 +141,8 @@ export function buildBody(A, o) {
       A('knee' + k, TG(G.cyl(0.072, 0.07, 0.035, seg, true), 0, 0.005, 0), 'accent', 0, 0, 'boots');
     }
     if (has('shoes') || has('platform')) A('knee' + k, G.lathe([[0.048, -0.42], [0.052, -0.3], [0.058, -0.12], [0.064, 0.0], [0.066, 0.02]], seg), 'legs', 0, 0, has('platform') && !crowd ? 'platform' : 'shoes');
-    A('foot' + k, TG(G.cyl(0.054, 0.056, 0.09, s6), 0, -0.025, 0), 'boots');
-    A('foot' + k, TG(G.sph(1, s6), 0, -0.04, 0.055, 0, 0, 0, 0.054, 0.045, 0.12), 'boots');
+    A('foot' + k, TG(G.cyl(0.054, 0.056, 0.09, sf), 0, -0.025, 0), 'boots');
+    A('foot' + k, TG(G.sph(1, sf), 0, -0.04, 0.055, 0, 0, 0, 0.054, 0.045, 0.12), 'boots');
     if (has('platform')) A('foot' + k, TG(G.cyl(0.03, 0.045, 0.05, s6), 0, -0.065, 0.03, 0, 0, 0, 1, 1, 1.4), '#f2eee6', 0, 0, 'platform');
     else A('foot' + k, TG(G.box(0.095, 0.02, 0.24), 0, -0.07, 0.05), '#17100b', 0, 0, crowd ? 'sole' : 'body');
   }
@@ -249,12 +250,13 @@ export const ANIMS = {
   },
   walk: {
     v: [['w', 't*TAU*0.95'], ['s', 'sin(w)'], ['c', 'cos(w)']],
-    hips: ['0', '0.025*abs(c)*amp-0.012*amp', '0'], hipsR: ['0', '0.09*s*amp', '0'],
-    spine: ['0.03*amp', '-0.07*s*amp', '0'], chest: ['0', '-0.04*s*amp', '0'], head: ['-0.02', '0.06*s*amp', '0'],
+    // weight shifts over the stance leg (hips x), pelvis drops on the swing side (hipsR z) and the spine/head counter it
+    hips: ['-0.017*c*amp', '0.025*abs(c)*amp-0.012*amp', '0'], hipsR: ['0', '0.09*s*amp', '-0.04*c*amp'],
+    spine: ['0.03*amp', '-0.07*s*amp', '0.03*c*amp'], chest: ['0', '-0.04*s*amp', '0.012*c*amp'], head: ['-0.02', '0.06*s*amp', '-0.006*c*amp'],
     thighL: ['-0.42*s*amp', '0', '0'], thighR: ['0.42*s*amp', '0', '0'],
     kneeL: ['(0.08+0.62*max(0.0,c))*amp', '0', '0'], kneeR: ['(0.08+0.62*max(0.0,-c))*amp', '0', '0'],
     footL: ['(-0.15*max(0.0,c)+0.12*s)*amp', '0', '0'], footR: ['(-0.15*max(0.0,-c)-0.12*s)*amp', '0', '0'],
-    armL: ['0.34*s*amp', '0', '0.1'], armR: ['-0.34*s*amp', '0', '-0.1'], elbowL: ['-0.25-0.15*max(0.0,-s)*amp', '0', '0'], elbowR: ['-0.25-0.15*max(0.0,s)*amp', '0', '0'],
+    armL: ['(0.34*s-0.05)*amp', '0', '0.1'], armR: ['(-0.34*s-0.05)*amp', '0', '-0.1'], elbowL: ['-0.25-0.2*max(0.0,-s)*amp', '0', '0'], elbowR: ['-0.25-0.2*max(0.0,s)*amp', '0', '0'],
   },
   run: {
     v: [['w', 't*TAU*1.45'], ['s', 'sin(w)'], ['c', 'cos(w)']],

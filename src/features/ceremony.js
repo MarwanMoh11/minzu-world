@@ -67,12 +67,13 @@ export function createCeremony(app) {
       if (gen !== buildGen) { try { tr.dispose && tr.dispose(); } catch (e) { /* ignore */ } return; }
       tr.group.visible = false;
       app.scene.add(tr.group);
+      if (app.regions.addBlobs) app.regions.addBlobs(tr.group);
       const b = (REGIONS[id] ? REGIONS[id].ring : k * 60) * RAD;
       troupes.push({ id, k, S: CEREMONY.SLOTS[k].S, bearing: b, tr, s: newState(), ok: true });
     }
   }
   function disposeTroupes() {
-    for (const T of troupes) { app.scene.remove(T.tr.group); try { T.tr.dispose && T.tr.dispose(); } catch (e) { /* ignore */ } }
+    for (const T of troupes) { app.scene.remove(T.tr.group); if (app.blobs) app.blobs.untrackTree(T.tr.group); try { T.tr.dispose && T.tr.dispose(); } catch (e) { /* ignore */ } }
     troupes = [];
   }
 
@@ -423,6 +424,7 @@ export function createCeremony(app) {
     stopPreview();
     const tr = await makeTroupe(id, 7);
     app.scene.add(tr.group);
+    if (app.regions.addBlobs) app.regions.addBlobs(tr.group);
     const b = (REGIONS[id] ? REGIONS[id].ring : 86) * RAD;
     preview = { t0: performance.now() / 1000, T: { id, k: 0, S: 0, bearing: b, tr, s: newState(), ok: true } };
     api.active = true;
@@ -443,7 +445,7 @@ export function createCeremony(app) {
   }
   function stopPreview() {
     if (!preview) return;
-    app.scene.remove(preview.T.tr.group); try { preview.T.tr.dispose && preview.T.tr.dispose(); } catch (e) { /* ignore */ }
+    app.scene.remove(preview.T.tr.group); if (app.blobs) app.blobs.untrackTree(preview.T.tr.group); try { preview.T.tr.dispose && preview.T.tr.dispose(); } catch (e) { /* ignore */ }
     preview = null; api.active = false;
   }
   const whenExplore = (fn) => {

@@ -1,8 +1,12 @@
 // core: forgiving picking (PLAN §6, menggu pickAt/pickNear generalised): widening rings, stray hit → nearest hotspot ≤ 9 m,
 // target subtree / userData.hotspot / InstancedMesh.userData.hotspotFor, namespacing local key → '<ns>.<key>',
-// tap detection (12 px touch / 8 px mouse, < 600 ms) and the empty-ground shimmer.
+// tap detection (camera.js drag threshold, < 600 ms, single finger), double-tap on empty ground → 'groundtap2', and the shimmer.
 import * as THREE from 'three';
 import { PICK, MARKET_ID } from '../contracts.js';
+import { isDrag } from './camera.js';
+
+/** Double-tap window on empty ground (tests widen it: swiftshader delivers events late). */
+export const DBL = { ms: 350, px: 40 };
 
 export function createPicking({ camera, canvas, MOBILE, regions, onTap, canTap }) {
   const ray = new THREE.Raycaster(); ray.far = PICK.rayFar;
@@ -130,18 +134,38 @@ export function createPicking({ camera, canvas, MOBILE, regions, onTap, canTap }
   }
 
   // ---------------------------------------------------------------- tap detection
-  let down = null;
-  canvas.addEventListener('pointerdown', (e) => { if (e.isPrimary) down = { x: e.clientX, y: e.clientY, t: e.timeStamp, type: e.pointerType }; });
+  // tap = never moved further than the camera's drag threshold (camera.js DRAG_PX: 10 px touch / 6 px mouse, measured as the
+  // max distance from the down point), < PICK.tapMs, and no second finger joined (a pinch is never a tap). Two empty-ground
+  // taps within 350 ms / 40 px → 'groundtap2' on the canvas (camera.js flies in) instead of a second shimmer.
+  let down = null, lastEmpty = null;
+  const fingers = new Set(); // active pointer ids (a primary pointer starts afresh, so a lost pointerup can never wedge taps)
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.isPrimary) fingers.clear();
+    fingers.add(e.pointerId);
+    if (e.isPrimary && fingers.size === 1) down = { x: e.clientX, y: e.clientY, t: e.timeStamp, type: e.pointerType, moved: 0, multi: false };
+    else if (down) down.multi = true;
+  });
+  canvas.addEventListener('pointermove', (e) => { if (down && e.isPrimary) down.moved = Math.max(down.moved, Math.hypot(e.clientX - down.x, e.clientY - down.y)); });
   canvas.addEventListener('pointerup', (e) => {
+    fingers.delete(e.pointerId);
     if (!down || !e.isPrimary) return;
     const d = down; down = null;
-    const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
-    const lim = d.type === 'touch' || d.type === 'pen' ? PICK.tapMovePx.touch : PICK.tapMovePx.mouse;
-    if (moved > lim || e.timeStamp - d.t > PICK.tapMs) return; // a drag, not a tap
+    const moved = Math.max(d.moved, Math.hypot(e.clientX - d.x, e.clientY - d.y));
+    if (d.multi || isDrag(moved, d.type) || e.timeStamp - d.t > PICK.tapMs) return; // a drag / pinch, not a tap
     if (canTap && !canTap()) return;
-    onTap(pickNear(e.clientX, e.clientY), e.clientX, e.clientY);
+    const res = pickNear(e.clientX, e.clientY);
+    if (!res.id) {
+      const l = lastEmpty;
+      if (l && e.timeStamp - l.t < DBL.ms && Math.hypot(e.clientX - l.x, e.clientY - l.y) < DBL.px) {
+        lastEmpty = null;
+        canvas.dispatchEvent(new CustomEvent('groundtap2', { detail: { x: e.clientX, y: e.clientY } }));
+        return;
+      }
+      lastEmpty = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    } else lastEmpty = null;
+    onTap(res, e.clientX, e.clientY);
   });
-  canvas.addEventListener('pointercancel', () => { down = null; });
+  canvas.addEventListener('pointercancel', (e) => { fingers.delete(e.pointerId); down = null; });
 
   return {
     addRegion, removeRegion, add, remove, pickAt: (x, y) => pickAt(x, y), pickNear, shimmer, hotspotPos,

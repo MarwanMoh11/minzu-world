@@ -38,6 +38,9 @@ export async function create(ctx) {
   const hotspots = [], anchors = [], updaters = [];
   const anchor = (key, x, y, z, radius = 3, view) => { const o = new THREE.Object3D(); o.position.set(x, y, z); o.name = 'anchor:' + key; group.add(o); hotspots.push({ key, target: o, radius, view }); anchors.push(o); return o; };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  // invisible tap proxies (material.visible = false → no draw call, still raycast)
+  const ghostMat = new THREE.MeshBasicMaterial({ visible: false });
+  const ghostBox = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), ghostMat); m.position.set(x, y, z); m.name = 'man-tapbox'; return m; };
 
   // ------------------------------------------------------------ home (三间房, 落地烟囱, yard)
   const S = new Batch(), Wn = new Batch(), HB = new Batch(), CB = new Batch(), PB = new Batch();
@@ -65,7 +68,8 @@ export async function create(ctx) {
   BL.mountingStone(S, TM(-34.6, hl(-34.6, 21.1), 21.1, 0, 0, 0));
   BL.crock(S, TM(-35.6, hl(-35.6, 16.7), 16.7), 1);
   BL.crock(S, TM(-36.6, hl(-36.6, 17.2), 17.2, 0, 1, 0), 0.8);
-  anchor('suancai', -36, hy + 0.8, 17, 1.6, [0.4, 0.5, 1]);
+  const scA = anchor('suancai', -36, hy + 0.8, 17, 1.6, [0.4, 0.5, 1]);
+  scA.add(ghostBox(2.2, 1.4, 1.6, 0, -0.2, 0)); // the crocks are static batch (no card): an invisible tap box over them
   BL.woodpile(S, TM(-22.3, hl(-22.3, 8.5), 8.5, 0, Math.PI / 2, 0), 2.6);
   // 索伦杆 in the SE of the yard (own mesh)
   const [px, pz] = SPOTS.pole;
@@ -115,6 +119,7 @@ export async function create(ctx) {
   // smoke from the home chimney (+ the other houses on desktop)
   const smk = (pos, n) => { const s = kit.fx.smoke({ count: n, color: '#dcdad6', rise: 8, spread: 1.6, size: 2.0, life: 7.5, opacity: 0.3, wind: [0.5, 0.25] }); s.points.position.copy(pos); detail.add(s.points); updaters.push((t) => s.update(t)); };
   smk(smokeLocal, phone ? 22 : 40);
+  { const h = SPOTS.houses[0]; if (phone && h) { const r = h.w / 2 + 1.75; smk(V(h.x - r, hl(h.x, h.z) + 0.45 + 2.7 + h.d * 0.36 + 1.3, h.z), 14); } } // phones: a second chimney smokes too
   if (!phone) for (const h of SPOTS.houses) { const r = h.w / 2 + 1.75; smk(V(h.x - r, hl(h.x, h.z) + 0.45 + 2.7 + h.d * 0.36 + 1.3, h.z), 26); }
   await ctx.idle();
 
@@ -137,20 +142,21 @@ export async function create(ctx) {
   const larches = scatter({ r: 82, n: nX, minDist: 6, mask: (x, z) => forestOK(x, z, 42), seed: 23, sMin: 0.85, sMax: 1.2 });
   const trees = [treeSet('pine-snow', pines), treeSet('birch-rime', birchPts), treeSet('larch', larches, { top: '#66704E', bottom: '#38402F' })];
   hotspots.push({ key: 'forest', target: trees[0].mesh, offset: V(-52, hl(-52, -12) + 6, -12), radius: 16, view: [0.6, 0.35, 1] });
+  trees[0].mesh.add(ghostBox(3.4, 3.4, 3.4, -52, hl(-52, -12) + 6, -12)); // the forest centre is air between trunks
   await ctx.idle();
 
   const drifts = [];
   { const R = rnd(31);
     const push = (x, z, sx, sy, sz, ry) => drifts.push({ x, y: hl(x, z) - 0.05, z, sx, sy, sz, ry });
     push(-30, 8.2, 6.5, 0.7, 1.6, 0); push(4, -18.6, 5.5, 0.6, 1.4, 0); push(-15, -20.6, 5, 0.6, 1.4, 0);
-    for (let i = 0; i < (phone ? 22 : 48); i++) {
+    for (let i = 0; i < (phone ? 30 : 48); i++) {
       const a = R() * TAU, r = 30 + R() * 34, x = -4 + Math.cos(a) * r, z = 6 + Math.sin(a) * r;
       if (distPoly(x, z, RIVER) < 7 || distPoly(x, z, L.roadIn) < 4 || Math.hypot(x - 34, z + 58) < 17 || distSeg(x, z, -74, 70, -14, 4) < 9) continue;
       push(x, z, 1.5 + R() * 3, 0.18 + R() * 0.3, 1.2 + R() * 2.2, R() * TAU);
     } }
   const driftGeo = G.sph(1, phone ? 10 : 14, 0, TAU, 0, Math.PI / 2);
-  const driftMesh = kit.geo.instanced(driftGeo, kit.mat.std('#F4F6F8', 0.95), drifts, { colors: ['#F4F6F8', '#EAF0F6', '#F7F8FA', '#E2E9F1'], receiveShadow: true });
-  driftMesh.name = 'man-drifts'; group.add(driftMesh);
+  const driftMesh = kit.geo.instanced(driftGeo, kit.mat.std('#F4F6F8', 0.95), drifts, { colors: ['#F4F6F8', '#E4ECF6', '#F7F8FA', '#D6E2F0'], receiveShadow: true } /* cool blue-shadowed snow */);
+  driftMesh.name = 'man-drifts'; driftMesh.userData.hotspot = 'forest'; group.add(driftMesh); // snowfield → the snowy-forest card
 
   const applyTier = (tr) => { const k = tr === 0 ? 0.75 : 1; trees.forEach((T) => T.setCount(Math.round(T.count * k))); };
   ctx.onTier(applyTier); applyTier(ctx.tier);
@@ -158,10 +164,31 @@ export async function create(ctx) {
 
   // ------------------------------------------------------------ people
   const { createCrowd } = kit.crowd;
-  // 单鼓 dancers with waist bells (music anchor)
+  // ONE kit crowd for every villager (单鼓 dancers · 颁金节 gathering · 珍珠球 players · clothing couple): 1 draw call, not 3
   const nD = phone ? 4 : 6, [dx, dz] = SPOTS.dancers;
-  const dancers = createCrowd({ members: Array.from({ length: nD }, (_, i) => ({ id: 'man', sex: i % 2 ? 'f' : 'm', variant: i % 3, item: 'drum' })), anims: { dangu: ANIMS.dangu }, seed: 5 });
-  dancers.mesh.name = 'man-dancers'; dancers.mesh.userData.hotspot = 'dangu'; detail.add(dancers.mesh);
+  // 颁金节 gathering + 珍珠球 players
+  const fest = phone ? [['f', 0, 'clap'], ['m', 0, 'wave'], ['f', 1, 'dance'], ['m', 2, 'clap']] : [['f', 0, 'clap'], ['m', 0, 'wave'], ['f', 1, 'dance'], ['m', 2, 'clap'], ['f', 2, 'circle'], ['m', 1, 'idle'], ['f', 0, 'circle']];
+  // court-local positions: team A (variant 0) passes west half → catcher A in the east scoring zone; defender B with shell paddles
+  const sport = [
+    { k: 'A1', sex: 'm', v: 0, at: [-3.2, -1.4], anim: 'pass', ph: 0 }, { k: 'A2', sex: 'm', v: 0, at: [0.6, 1.5], anim: 'pass', ph: -1.25 },
+    { k: 'CA', sex: 'm', v: 0, at: [6.8, 0.2], anim: 'catch', ph: 0 }, { k: 'DB', sex: 'm', v: 1, at: [4.6, -0.2], anim: 'block', ph: 0 },
+    { k: 'B1', sex: 'm', v: 1, at: [2.4, -1.6], anim: 'pass', ph: -0.6 }, { k: 'B2', sex: 'f', v: 1, at: [-1.0, 2.3], anim: 'pass', ph: -1.9 },
+  ];
+  if (!phone) sport.push({ k: 'A3', sex: 'f', v: 0, at: [-5.0, 1.8], anim: 'pass', ph: -0.3 }, { k: 'CB', sex: 'm', v: 1, at: [-6.8, -0.2], anim: 'catch', ph: 0.7 },
+    { k: 'DA', sex: 'm', v: 0, at: [-4.6, 0.3], anim: 'block', ph: 0.4 }, { k: 'B3', sex: 'm', v: 1, at: [-1.8, -2.4], anim: 'pass', ph: -2.1 });
+  const vMembers = [...fest.map(([sex, v]) => ({ id: 'man', sex, variant: v })), ...sport.map((s) => ({ id: 'man', sex: s.sex, variant: s.v }))];
+  const V0 = nD, C0 = nD + vMembers.length;
+  const people = createCrowd({
+    members: [...Array.from({ length: nD }, (_, i) => ({ id: 'man', sex: i % 2 ? 'f' : 'm', variant: i % 3, item: 'drum' })), ...vMembers, { id: 'man', sex: 'm', variant: 0 }, { id: 'man', sex: 'f', variant: 0 }],
+    anims: { dangu: ANIMS.dangu, pass: ANIMS.pass, catch: ANIMS.catch, block: ANIMS.block }, seed: 5, seg: phone ? 4 : undefined,
+  });
+  people.mesh.name = 'man-people'; detail.add(people.mesh);
+  people.mesh.userData.hotspotFor = (i) => (i < nD ? 'dangu' : i < V0 + fest.length ? 'banjin' : i < C0 ? 'zhenzhuqiu' : 'qipao');
+  const dancers = { set: (i, q) => people.set(i, q), update: (t) => people.update(t) };
+  const village = { set: (i, q) => people.set(V0 + i, q), update() {} }, couple = { set: (i, q) => people.set(C0 + i, q), update() {} };
+  // hotspot / compare anchors (an anchor, not the crowd mesh: a target mesh would override hotspotFor, and a compare shell of an
+  // instanced crowd would draw its bind-pose union at the region origin)
+  const dAnchor = new THREE.Object3D(), qAnchor = new THREE.Object3D(); dAnchor.name = 'man-dangu-anchor'; qAnchor.name = 'man-qipao-anchor'; detail.add(dAnchor, qAnchor);
   for (let i = 0; i < nD; i++) dancers.set(i, { anim: 'dangu', phase: 0, speed: 1, amp: 1, scale: 1 });
   const bells = new THREE.InstancedMesh(bellsGeometry(phone ? 9 : 14), kit.mat.vc(0.45, 0.55), nD);
   bells.name = 'man-bells'; bells.userData.hotspot = 'dangu'; bells.frustumCulled = false; detail.add(bells);
@@ -172,7 +199,7 @@ export async function create(ctx) {
     const m = kit.props.asMesh(mergeGeometries([stool, inst], false)); stool.dispose(); inst.dispose();
     m.position.set(dx, dy, dz); m.name = 'man-bajiaogu'; m.userData.hotspot = 'dangu'; detail.add(m);
   }
-  hotspots.push({ key: 'dangu', target: dancers.mesh, offset: V(dx, dy + 1.2, dz), radius: 3.2, view: [-0.2, 0.35, 1] });
+  hotspots.push({ key: 'dangu', target: dAnchor, offset: V(dx, dy + 1.2, dz), radius: 3.2, view: [-0.2, 0.35, 1] });
   const _o = new THREE.Object3D();
   const placeDancers = (t) => {
     const bt = t * 2, c4 = bt % 4, bar = Math.floor(bt / 4), u = 0.075;
@@ -191,21 +218,8 @@ export async function create(ctx) {
   };
   updaters.push((t) => { placeDancers(t); dancers.update(t); });
 
-  // village crowd: 颁金节 gathering + 珍珠球 players
-  const fest = phone ? [['f', 0, 'clap'], ['m', 0, 'wave'], ['f', 1, 'dance'], ['m', 2, 'clap']] : [['f', 0, 'clap'], ['m', 0, 'wave'], ['f', 1, 'dance'], ['m', 2, 'clap'], ['f', 2, 'circle'], ['m', 1, 'idle'], ['f', 0, 'circle']];
+  // villagers: 颁金节 gathering + 珍珠球 players (members in the shared crowd above)
   const C = V(cx, cy, cz), courtW = (x, z) => [cx + x, cz + z];
-  // court-local positions: team A (variant 0) passes west half → catcher A in the east scoring zone; defender B with shell paddles
-  const sport = [
-    { k: 'A1', sex: 'm', v: 0, at: [-3.2, -1.4], anim: 'pass', ph: 0 }, { k: 'A2', sex: 'm', v: 0, at: [0.6, 1.5], anim: 'pass', ph: -1.25 },
-    { k: 'CA', sex: 'm', v: 0, at: [6.8, 0.2], anim: 'catch', ph: 0 }, { k: 'DB', sex: 'm', v: 1, at: [4.6, -0.2], anim: 'block', ph: 0 },
-    { k: 'B1', sex: 'm', v: 1, at: [2.4, -1.6], anim: 'pass', ph: -0.6 }, { k: 'B2', sex: 'f', v: 1, at: [-1.0, 2.3], anim: 'pass', ph: -1.9 },
-  ];
-  if (!phone) sport.push({ k: 'A3', sex: 'f', v: 0, at: [-5.0, 1.8], anim: 'pass', ph: -0.3 }, { k: 'CB', sex: 'm', v: 1, at: [-6.8, -0.2], anim: 'catch', ph: 0.7 },
-    { k: 'DA', sex: 'm', v: 0, at: [-4.6, 0.3], anim: 'block', ph: 0.4 }, { k: 'B3', sex: 'm', v: 1, at: [-1.8, -2.4], anim: 'pass', ph: -2.1 });
-  const vMembers = [...fest.map(([sex, v]) => ({ id: 'man', sex, variant: v })), ...sport.map((s) => ({ id: 'man', sex: s.sex, variant: s.v }))];
-  const village = createCrowd({ members: vMembers, anims: { pass: ANIMS.pass, catch: ANIMS.catch, block: ANIMS.block }, seed: 9 });
-  village.mesh.name = 'man-village'; detail.add(village.mesh);
-  village.mesh.userData.hotspotFor = (i) => (i < fest.length ? 'banjin' : 'zhenzhuqiu');
   const fc = V(-20.2, 0, 29.4);
   fest.forEach(([, , anim], i) => {
     const a = -1.1 + (i / Math.max(1, fest.length - 1)) * 2.4, r = 2.2 + (i % 2) * 0.7, x = fc.x + Math.sin(a) * r, z = fc.z + Math.cos(a) * r;
@@ -219,7 +233,6 @@ export async function create(ctx) {
     village.set(i, { x, y: hl(x, z), z, heading: face, anim: s.anim, phase: s.ph, speed: 1, scale: 1 });
     sportPos[s.k] = { x, z, h: face };
   });
-  updaters.push((t) => village.update(t));
 
   // 珍珠球 props: the pearl, the catcher's hand net, the defender's shell paddles (own object = sport compare target)
   const SB = new Batch(), sportGroup = new THREE.Group(); sportGroup.position.copy(C); sportGroup.name = 'man-sport'; sportGroup.userData.hotspot = 'zhenzhuqiu';
@@ -254,12 +267,9 @@ export async function create(ctx) {
 
   // clothing couple (own crowd = clothing compare target): 长袍马褂 + 旗头
   const [qx, qz] = SPOTS.couple;
-  const couple = createCrowd({ members: [{ id: 'man', sex: 'm', variant: 0 }, { id: 'man', sex: 'f', variant: 0 }], seed: 4 });
-  couple.mesh.name = 'man-couple'; couple.mesh.userData.hotspot = 'qipao'; detail.add(couple.mesh);
   couple.set(0, { x: qx - 0.45, y: hl(qx - 0.45, qz), z: qz, heading: -0.75, anim: 'idle', phase: 0.3 });
   couple.set(1, { x: qx + 0.45, y: hl(qx + 0.45, qz + 0.3), z: qz + 0.3, heading: -0.95, anim: 'idle', phase: 2.1 });
-  hotspots.push({ key: 'qipao', target: couple.mesh, offset: V(qx, hl(qx, qz) + 1.1, qz), radius: 1.6, view: [-0.6, 0.25, 1] });
-  updaters.push((t) => couple.update(t));
+  hotspots.push({ key: 'qipao', target: qAnchor, offset: V(qx, hl(qx, qz) + 1.1, qz), radius: 1.6, view: [-0.6, 0.25, 1] });
   await ctx.idle();
 
   // ------------------------------------------------------------ falconer + 海东青 (hero rig + skinned falcon)
@@ -368,8 +378,8 @@ export async function create(ctx) {
   const compareTargets = {
     home: { target: homeMesh, offset: V(0, 4, 0), radius: 8 },
     food: { target: foodMesh, offset: V(0, 1.0, 0), radius: 1.4 },
-    clothing: { target: couple.mesh, offset: V(qx, hl(qx, qz) + 1.1, qz), radius: 1.5 },
-    music: { target: dancers.mesh, offset: V(dx, dy + 1.4, dz), radius: 3.2 },
+    clothing: { target: qAnchor, offset: V(qx, hl(qx, qz) + 1.1, qz), radius: 1.5 },
+    music: { target: dAnchor, offset: V(dx, dy + 1.4, dz), radius: 3.2 },
     festival: { target: lanterns, offset: V(-22.1, beamY - 0.5, 26.3), radius: 4.5 },
     sport: { target: sportGroup, offset: V(0, 1.1, 0), radius: 6 },
   };
@@ -382,7 +392,7 @@ export async function create(ctx) {
       for (const f of updaters) f(time);
     },
     dispose() {
-      dancers.dispose(); village.dispose(); couple.dispose();
+      people.dispose(); ghostMat.dispose();
       group.traverse((o) => { if (o.geometry && !(o.name || '').startsWith('man-trees')) o.geometry.dispose(); }); // kit materials + tree geometries are shared caches
     },
   };

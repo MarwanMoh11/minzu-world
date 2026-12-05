@@ -16,7 +16,7 @@
 //   Conventions: arm/thigh x− = swing forward, armL z+ / armR z− = raise sideways, elbow x− bends, knee x+ bends, spine/head x+ = bow.
 //   Example (documented & used in kit-gallery):  anims: { sway: 'float s = sin(t*TAU*0.5); p.e[J_HIPS].y = 0.3*s*amp;
 //            p.e[J_ARM_L].z = 0.6 + 0.4*s; p.e[J_ARM_R].z = -0.6 + 0.4*s; p.e[J_HEAD].z = -0.1*s;' }
-// Items (member.item): drum, dutar, khata, pole, fan, sleeve, bowl, basket.
+// Items (member.item): drum, dutar, khata, pole, fan, sleeve, bowl, basket, bundle (cloth bundle held in front: use anim 'carry').
 // Cost: 1 draw call (+1 shadow if castShadow). Triangles per person ≈ the union body (see crowd.trisPerPerson).
 import * as THREE from 'three';
 import { G, TG, rnd, logTex } from './geo.js';
@@ -25,7 +25,7 @@ import { buildBody, skeleton, JOINTS, PARENT, ANIMS, animGLSL, ROBE, LOW } from 
 import { COSTUMES, ROLES, resolveCostume } from './costumes.js';
 import { U, PATTERN_GLSL } from './mat.js';
 
-export const ITEMS = ['drum', 'dutar', 'khata', 'pole', 'fan', 'sleeve', 'bowl', 'basket'];
+export const ITEMS = ['drum', 'dutar', 'khata', 'pole', 'fan', 'sleeve', 'bowl', 'basket', 'bundle'];
 const BUILTIN = ['idle', 'walk', 'run', 'clap', 'cheer', 'sit', 'play', 'carry', 'wave', 'heart', 'bow', 'dance', 'circle', 'gongshou', 'khata', 'hand-chest-bow'];
 const PIECES = new Set(['robe', 'wrap', 'round', 'openFront', 'sash', 'sleevesBroad', 'sleevesLong', 'cuffHoof', 'vest', 'magua', 'apron', 'braids', 'tibBraids', 'bun',
   'beard', 'mustache', 'necklace', 'earrings', 'platform', 'boots', 'shoes', 'doppa', 'coneHat', 'furHat', 'scarf', 'gaitou', 'whiteCap', 'tibHat', 'manHat', 'qitou', 'hanCap']);
@@ -51,12 +51,16 @@ function itemGeos(A) {
   // basket hanging from the right hand
   A('handR', TG(G.cyl(0.14, 0.1, 0.14, 8, true), 0, -0.3, 0), '#b08a4e', 0, 0, 'item:basket');
   A('handR', TG(G.torus(0.13, 0.008, 3, 8, Math.PI), 0, -0.23, 0, 0, Math.PI / 2, 0), '#8a6a3a', 0, 0, 'item:basket');
+  // cloth bundle of goods (包袱) carried in front with both hands ('carry' anim): indigo cloth, knot on top
+  A('handL', TG(G.box(0.3, 0.2, 0.22), -0.13, -0.05, 0.1, 0, 0.1, 0), '#2e4a7a', 0, 0, 'item:bundle');
+  A('handL', TG(G.box(0.1, 0.07, 0.08), -0.13, 0.08, 0.1), '#d9c49a', 0, 0, 'item:bundle');
 }
 
 const GROUPS = ['body', 'sole', ...PIECES, ...ITEMS.map((i) => 'item:' + i)];
 const gIdx = Object.fromEntries(GROUPS.map((g, i) => [g, i]));
 
 const _unions = new Map();
+const _inv = new THREE.Matrix4(), _ray = new THREE.Ray(), _p = new THREE.Vector3();
 function unionGeometry(seg, need) {
   const R = new Rig(1); skeleton(R, 1);
   const boneJ = Object.fromEntries(JOINTS.map((j, i) => [j, i]));
@@ -70,7 +74,7 @@ function unionGeometry(seg, need) {
   for (const a of all) if (need.has(a[5])) A(...a);
   const m4 = new THREE.Matrix4(), col = new THREE.Color(), geos = [];
   for (const p of parts) {
-    const b = R.B[p.bone], g = (p.geo.index ? p.geo.toNonIndexed() : p.geo).clone();
+    const b = R.B[p.bone], g = p.geo.clone(); // keep the index: shared vertices run the (heavy) pose shader once, not per triangle corner
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
     g.applyMatrix4(R.charMatrix(b, m4));
     const n = g.attributes.position.count, pos = g.attributes.position;
@@ -92,18 +96,27 @@ function unionGeometry(seg, need) {
     g.setAttribute('aPat', new THREE.BufferAttribute(pat, 1));
     geos.push(g);
   }
-  // merge (non-indexed)
-  let total = 0; for (const g of geos) total += g.attributes.position.count;
+  // merge (indexed: ≈ 3–4× fewer vertices than the old non-indexed union for the same triangles)
+  let total = 0, nIdx = 0;
+  for (const g of geos) { total += g.attributes.position.count; nIdx += g.index ? g.index.count : g.attributes.position.count; }
   const out = new THREE.BufferGeometry();
   for (const [name, size] of [['position', 3], ['normal', 3], ['color', 4], ['aSlot', 1], ['aPart', 1], ['aGroup', 1], ['aT', 1], ['aPat', 1]]) {
     const arr = new Float32Array(total * size); let o = 0;
     for (const g of geos) { arr.set(g.attributes[name].array, o); o += g.attributes[name].array.length; }
     out.setAttribute(name, new THREE.BufferAttribute(arr, size));
   }
+  const idx = total > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
+  let io = 0, vo = 0;
+  for (const g of geos) {
+    const n = g.attributes.position.count;
+    if (g.index) { const a = g.index.array; for (let i = 0; i < a.length; i++) idx[io++] = a[i] + vo; } else for (let i = 0; i < n; i++) idx[io++] = i + vo;
+    vo += n;
+  }
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
   out.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.0, 0), 1.6);
   out.boundingBox = new THREE.Box3(new THREE.Vector3(-0.9, -0.1, -0.9), new THREE.Vector3(0.9, 2.3, 0.9));
   const bind = JOINTS.map((j) => new THREE.Vector3().setFromMatrixPosition(R.charMatrix(R.B[j], m4)));
-  return { geo: out, bind, tris: total / 3 };
+  return { geo: out, bind, tris: nIdx / 3 };
 }
 
 const GLSL_HEAD = (anims, names) => /* glsl */`
@@ -155,6 +168,8 @@ void kitCrowd(out vec3 kp, out vec3 kn) {
   ${names.map((n, i) => `${i ? 'else ' : ''}if (an == ${i}) anim_${n.replace(/-/g, '_')}(t, ph, amp, P);`).join('\n  ')}
   int k = int(aPart + 0.5);
   vec3 v = position - uBind[k], n = normal;
+  // children (instance scale < 0.9): head (+ hat/hair) up to 1.28× so they read as children, not shrunken adults
+  if (k == J_HEAD) v *= 1.0 + clamp((0.9 - length(instanceMatrix[0].xyz)) * 1.15, 0.0, 0.28);
   if (aT > -0.5) { // robe: shorten / flare per instance, swing with the legs
     float tc = min(aT, aRobe.x);
     float rr = (${ROBE.r0.toFixed(3)} + (aRobe.y - ${ROBE.r0.toFixed(3)}) * tc) / (${ROBE.r0.toFixed(3)} + (0.24 - ${ROBE.r0.toFixed(3)}) * aT);
@@ -221,7 +236,7 @@ export function createCrowd(o = {}) {
           if (aPat > 99.5) vPat = texelFetch(uPal, ivec2(int(aPat - 100.0 + 0.5), gl_InstanceID), 0).a * 10.0;`);
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vPP; varying float vPat;\n' + PATTERN_GLSL)
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = kitPattern(diffuseColor.rgb, vPP, floor(vPat + 0.5));')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = kitPattern(diffuseColor.rgb, vPP, floor(vPat + 0.5));\ndiffuseColor.rgb *= 0.74 + 0.26 * smoothstep(0.05, 1.05, vPP.y);') // contact shade: feet/hem darker, reads grounded at distance
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           float rigMetal = 1.0 - vColor.a; metalnessFactor = rigMetal * 0.75; roughnessFactor = mix(roughnessFactor, 0.32, rigMetal);`);
     } else {
@@ -240,6 +255,30 @@ export function createCrowd(o = {}) {
     dm.onBeforeCompile = (s) => patch(s, false); dm.customProgramCacheKey = () => key + '-d';
     mesh.customDepthMaterial = dm;
   }
+
+  // Picking: one slim upright capsule per visible person at its CURRENT position (the union geometry in bind pose carries every
+  // costume variant's full-length robe/hat and items, so it was ~2× fatter than the person and stole taps meant for stalls behind).
+  mesh.raycast = function (raycaster, hits) {
+    _inv.copy(mesh.matrixWorld).invert(); _ray.copy(raycaster.ray).applyMatrix4(_inv);
+    const ox = _ray.origin.x, oz = _ray.origin.z, dx = _ray.direction.x, dz = _ray.direction.z, a = dx * dx + dz * dz;
+    if (a < 1e-9) return;
+    for (let i = 0; i < mesh.count; i++) {
+      const st = state[i]; if (!st) continue;
+      const r = 0.27 * st.scale, h = 1.82 * st.scale, px = ox - st.x, pz = oz - st.z;
+      const bq = px * dx + pz * dz, c = px * px + pz * pz - r * r, disc = bq * bq - a * c;
+      if (disc < 0) continue;
+      const sq = Math.sqrt(disc);
+      for (const t of [(-bq - sq) / a, (-bq + sq) / a]) { // entry, then exit (ray starting inside the cylinder)
+        if (t < 0) continue;
+        _ray.at(t, _p); const yy = _p.y - st.y;
+        if (yy < 0 || yy > h) continue;
+        _p.applyMatrix4(mesh.matrixWorld);
+        const d = raycaster.ray.origin.distanceTo(_p);
+        if (d >= raycaster.near && d <= raycaster.far) hits.push({ distance: d, point: _p.clone(), object: mesh, instanceId: i, face: null });
+        break;
+      }
+    }
+  };
 
   const R = rnd(o.seed ?? 1), col = new THREE.Color(), state = [];
   const ROLE_PAT = ['top', 'sleeve', 'robe', 'over', 'hat'];

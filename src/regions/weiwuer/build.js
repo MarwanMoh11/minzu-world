@@ -212,8 +212,9 @@ export function townHouse(sb, nb, hl, [x, z, w, d, h, ry = 0, two = false], R) {
   const y0 = Math.min(hl(x - w / 2, z - d / 2), hl(x + w / 2, z + d / 2), hl(x, z));
   const M = TM(x, y0, z, 0, ry, 0);
   sb.frame(M); nb.frame(M);
-  const col = [C.adobe, C.adobeL, '#C49A72', '#CDA982'][Math.floor(R() * 4)];
+  const col = [C.adobe, C.adobeL, '#C49A72', '#CDA982', '#D2A070', '#BE9068'][Math.floor(R() * 6)];   // sun-baked earth, warmer spread
   sb.box(0, -0.4, 0, w, h + 0.4, d, col, P.ADOBE);
+  sb.box(0, -0.4, 0, w + 0.05, 1.0, d + 0.05, C.adobeD, P.ADOBE);   // darker splash plinth: grounds the walls (cheap fake AO)
   sb.box(0, h, 0, w + 0.25, 0.2, d + 0.25, C.roofMud, P.ADOBE);
   for (const s of [-1, 1]) { sb.box(0, h + 0.2, s * (d / 2 + 0.05), w + 0.25, 0.32, 0.2, C.adobeD, P.ADOBE); sb.box(s * (w / 2 + 0.05), h + 0.2, 0, 0.2, 0.32, d + 0.25, C.adobeD, P.ADOBE); }
   for (let xx = -w / 2 + 0.5; xx < w / 2; xx += 0.9) sb.box(xx, h - 0.22, d / 2 + 0.15, 0.12, 0.12, 0.35, C.woodD, P.WOOD);
@@ -271,6 +272,12 @@ export function stall(sb, nb, M, kind, R, opt = {}) {
   } else if (kind === 'copper') {
     for (let i = 0; i < 6; i++) sb.add(G.lathe([[0, 0], [0.14, 0.01], [0.2, 0.14], [0.12, 0.3], [0.06, 0.36], [0.1, 0.42]], 9), C.copper, P.GOLD, TM(-1.1 + i * 0.44, top, 0, 0, 0, 0, 0.9 + R() * 0.4));
     for (let i = 0; i < 5; i++) sb.add(G.cyl(0.2, 0.14, 0.12, 10), C.copper, P.GOLD, TM(-1.0 + i * 0.5, 1.6, -1.98, PI / 2, 0, 0));
+  }
+  // a fuller fruit market: two crates heaped with produce in front of the counter (≈ 40 tris each, merged into the town batch)
+  if (kind !== 'carpet' && kind !== 'copper') for (const sx of [-1, 1]) {
+    const heap = [C.pom, '#E8963A', C.grapeG, '#7A2E4A', C.melon][Math.floor(R() * 5)];
+    sb.box(sx * 0.95, 0, 0.72, 0.52, 0.28, 0.4, '#9a7444', P.WOOD);
+    sb.add(G.sph(0.24, 6, 0, Math.PI * 2, 0, Math.PI / 2), heap, 0, TM(sx * 0.95, 0.27, 0.72, 0, R() * 3, 0, 1, 0.55, 0.78));
   }
   sb.frame(null); nb.frame(null);
 }

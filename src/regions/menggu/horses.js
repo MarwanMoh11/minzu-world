@@ -219,7 +219,8 @@ export function createHorses(count = 6) {
   const dust = new THREE.Points(dg, dustMat);
   dust.frustumCulled = false;
   group.add(dust);
-  dust.userData.lod1Hide = true;   // hoof dust is sub-pixel from beyond R + 30 m (menggu.js hides it at lod 1)
+  dust.userData.lod1Hide = true;
+  if (LOW) { dust.visible = false; dust.userData.off = true; }   // phones: no hoof dust (an always-drawn Points call + 3 buffer uploads a frame)   // hoof dust is sub-pixel from beyond R + 30 m (menggu.js hides it at lod 1)
   let di = 0;
   const emit = (p, dx, dz, n, up) => {
     for (let j = 0; j < n; j++) {
@@ -247,7 +248,7 @@ export function createHorses(count = 6) {
       h.ph += dt * h.f;
       strikes.length = 0;
       poseHorse(h, h.ph, GALLOP, t, 1, h.seed, strikes);
-      for (const s of strikes) emit(s, dx, dz, LOW ? 1 : 2, 1);
+      if (!LOW) for (const s of strikes) emit(s, dx, dz, 2, 1);
       // jockey: up in the stirrups, absorbing the bounce; whip every few seconds
       const f = h.ph % 1, bob = GALLOP.bob * Math.cos(TAU * (f - 0.88));
       h.whip -= dt;
@@ -261,6 +262,7 @@ export function createHorses(count = 6) {
       }
       if (!h.frozen) poseRider(h, h.P.B, { y: 0.5 - bob * 0.85, lean: 0.95 + 0.06 * Math.sin(TAU * f + 1), stirrup: [0.06, 0.3], rein: [0.42, 0.55, 0.1], right, spine: 0.1, look: 0.05 * Math.sin(t * 0.7 + h.seed) });
     });
+    if (LOW) return;
     for (let k = 0; k < ND; k++) {
       if (life[k] <= 0) { dal[k] = 0; continue; }
       life[k] -= dt * 0.55;
