@@ -47,7 +47,7 @@ scene.add(world.group);
 const sky = createSky({ scene, renderer, MOBILE, HIGH, tier: perf.tier });
 sky.init(params.has('night') ? 1 : 0);
 // tier 0 has no shadow map → soft blob shadows under people / riders / heroes (1 draw call; regions register their rigs + crowds)
-const blobs = createBlobs(MOBILE ? 64 : 96);
+const blobs = createBlobs(MOBILE ? 128 : 96);
 scene.add(blobs.mesh); blobs.setOn(perf.tier === TIERS.LOW);
 
 // ---------------------------------------------------------------- App

@@ -32,16 +32,19 @@ export function createIntro(o) {
   const endTgt = endPose.tgt.clone();
   const endPos = endPose.tgt.clone().add(endPose.pos.clone().sub(endPose.tgt).multiplyScalar(2.3)); endPos.y += 14;
   const start = V(70, 150, 190);
+  const portrait = !!(o.isPortrait && o.isPortrait());
   const look = ids.map((id) => {
-    const L = REGIONS[id], c = L.center, hv = L.homeView, t = V(c[0] + hv.tgt[0], 0, c[1] + hv.tgt[2]);
-    t.y = heightAt(t.x, t.z) + hv.tgt[1];
+    const L = REGIONS[id], c = L.center, tg = (L.introPass || L.homeView).tgt, t = V(c[0] + tg[0], 0, c[1] + tg[2]);
+    t.y = heightAt(t.x, t.z) + tg[1];
     return t;
   });
   // fly-by: each pass point sits beside its centrepiece, perpendicular to the direction of travel (previous → next look point),
   // on the side of the culture's own best view (homeView), so the path never crosses over a centrepiece and the gaze stays a
   // gentle ≈ 20–25° down; far and low enough that small camps (蒙古) stay in frame
+  // hand-picked pose (REGIONS[id].introPass: centrepiece fully framed, gaze ≈ −12…−18°, clear foreground) when the layout has one
   const pass = ids.map((id, k) => {
-    const L = REGIONS[id], hv = L.homeView, t = look[k];
+    const L = REGIONS[id], hv = L.homeView, t = look[k], ip = L.introPass;
+    if (ip) { const q = portrait && ip.posP ? ip.posP : ip.pos, c = L.center, p = V(c[0] + q[0], 0, c[1] + q[2]); p.y = heightAt(p.x, p.z) + q[1]; return p; }
     const a = k ? look[k - 1] : start, b = k < ids.length - 1 ? look[k + 1] : endTgt;
     let tx = b.x - a.x, tz = b.z - a.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
     let hx = hv.pos[0] - hv.tgt[0], hz = hv.pos[2] - hv.tgt[2]; const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
@@ -56,7 +59,12 @@ export function createIntro(o) {
   const knots = [start], passKnot = [];
   for (let k = 0; k < pass.length; k++) {
     if (k > 0) knots.push(mid(pass[k - 1], pass[k]));
+    const lead = REGIONS[ids[k]].introPass ? 16 : 0; // hand-picked pose: glide level through it (lead-in / lead-out knots), not mid-dive
+    let fx = 0, fz = 0;
+    if (lead) { const a = k ? pass[k - 1] : start, b = k < pass.length - 1 ? pass[k + 1] : endPos; fx = b.x - a.x; fz = b.z - a.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl; }
+    if (lead) knots.push(V(pass[k].x - fx * lead, pass[k].y + 1.5, pass[k].z - fz * lead));
     passKnot.push(knots.length); knots.push(pass[k]);
+    if (lead) knots.push(V(pass[k].x + fx * lead, pass[k].y + 1.5, pass[k].z + fz * lead));
   }
   knots.push(mid(pass[pass.length - 1], endPos), endPos);
   const curve = new THREE.CatmullRomCurve3(knots, false, 'centripetal');
@@ -93,7 +101,7 @@ export function createIntro(o) {
       w += wk; x += wk * look[k].x; y += wk * look[k].y; z += wk * look[k].z;
     }
     const we = ss(S - 0.55 * lastLeg, S, s);
-    const a = (0.15 + 1.2 * Math.max(0, 1 - w - we)) * (1 - we);
+    const a = (0.15 * (1 - Math.min(1, w)) + 1.2 * Math.max(0, 1 - w - we)) * (1 - we); // at a pass the gaze rests on the centrepiece
     const tot = a + w + we * 4;
     lk[i * 3] = (a * ax + x + we * 4 * endTgt.x) / tot;
     lk[i * 3 + 1] = (a * ay + y + we * 4 * endTgt.y) / tot;
@@ -124,7 +132,7 @@ export function createIntro(o) {
   // ---------------------------------------------------------------- time: slower at each centrepiece, eased start and landing
   time[0] = 0;
   for (let i = 1; i < N; i++) {
-    const s = arc[i], v = (1 - 0.5 * wsum[i]) * (0.25 + 0.75 * ss(0, 70, s)) * (0.12 + 0.88 * ss(0, 150, S - s));
+    const s = arc[i], v = (1 - 0.7 * wsum[i]) * (0.25 + 0.75 * ss(0, 70, s)) * (0.12 + 0.88 * ss(0, 150, S - s));
     time[i] = time[i - 1] + (arc[i] - arc[i - 1]) / Math.max(0.05, v);
   }
   const k0 = FLIGHT / time[N - 1];

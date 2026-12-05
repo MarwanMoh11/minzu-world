@@ -4,7 +4,7 @@
   color: var(--cream); opacity: 0; transition: opacity .7s var(--ease), transform 1.1s var(--ease); text-shadow: 0 2px 14px rgba(8, 16, 32, .75), 0 0 2px rgba(8, 16, 32, .6);
   padding: 14px 28px 12px; border-radius: 18px; background: radial-gradient(closest-side, rgba(8, 18, 36, .42), rgba(8, 18, 36, 0)); }
 #intro-cap.on { opacity: 1; transform: translate(-50%, 0); }
-#intro-cap .zh { font-family: var(--serif); font-weight: 900; font-size: clamp(30px, min(8vw, 9vh), 64px); letter-spacing: .18em; padding-left: .18em; line-height: 1.1; }
+#intro-cap .zh { font-family: var(--serif); font-weight: 900; font-size: clamp(28px, min(8vw, 9vh), 64px); letter-spacing: .18em; padding-left: .18em; line-height: 1.1; white-space: nowrap; }
 #intro-cap .bar { width: 56px; height: 3px; margin: 8px auto 7px; border-radius: 2px; background: var(--cap, var(--gold)); box-shadow: 0 0 10px var(--cap, var(--gold)); }
 #intro-cap .py { font-family: var(--py); font-weight: 500; font-size: clamp(14px, min(3.4vw, 3.4vh), 22px); letter-spacing: .2em; padding-left: .2em; color: var(--gold); }
 #intro-cap .ar { font-family: var(--ar); font-weight: 600; font-size: clamp(16px, min(3.8vw, 3.8vh), 26px); margin-top: 4px; }

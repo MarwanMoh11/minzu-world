@@ -16,6 +16,9 @@ export const U = {
   sunDir: { value: nv(WORLD.sunDir) },
   moonDir: { value: nv(WORLD.moonDir) },
   flash: { value: new THREE.Color(0, 0, 0) },
+  // tier-0 contact shadows (engine/ground.js): two region masks sampled by the terrain shader (0 draw calls). (cx, cz, half-extent, strength)
+  csA: { value: new THREE.Vector4(0, 0, 1, 0) }, csB: { value: new THREE.Vector4(0, 0, 1, 0) },
+  csATex: { value: null }, csBTex: { value: null },
 };
 
 // ---------------------------------------------------------------- noise (menggu world.js)
@@ -326,7 +329,7 @@ function terrainMaterial(splatTex, ext, low, offset) {
   // NB region discs draw with polygonOffset(-1,-2): a region ground decal must sit ≥ ~5 cm above hl() (or carry its own offset) to show
   if (offset) { mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -2; }
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uBio: { value: bio }, uPal: { value: pal }, uWild: { value: wildPal }, uSplat: { value: splatTex }, uExt: { value: ext }, uNightT: U.night, uPlazaR: { value: MARKET.plazaR } });
+    Object.assign(s.uniforms, { uBio: { value: bio }, uPal: { value: pal }, uWild: { value: wildPal }, uSplat: { value: splatTex }, uExt: { value: ext }, uNightT: U.night, uPlazaR: { value: MARKET.plazaR }, uCsA: U.csA, uCsB: U.csB, uCsTA: U.csATex, uCsTB: U.csBTex });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aTag; attribute vec2 aAo; varying vec3 vWP; varying vec3 vWN; varying vec4 vTag; varying vec2 vAo;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normal; vTag = aTag; vAo = aAo;');
@@ -334,6 +337,7 @@ function terrainMaterial(splatTex, ext, low, offset) {
       .replace('#include <common>', `#include <common>
         varying highp vec3 vWP; varying vec3 vWN; varying vec4 vTag; varying vec2 vAo;
         uniform vec4 uBio[7]; uniform vec3 uPal[21]; uniform vec3 uWild[3]; uniform sampler2D uSplat; uniform float uExt; uniform float uNightT; uniform float uPlazaR;
+        uniform vec4 uCsA, uCsB; uniform sampler2D uCsTA, uCsTB;
         ${GLSL_NOISE}`)
       .replace('void main() {', low ? 'void main() {\n  precision mediump float;' : 'void main() {')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -366,7 +370,7 @@ function terrainMaterial(splatTex, ext, low, offset) {
           col = mix(col, road, sp.r * smoothstep(0.15, 0.55, sp.r + (n3 - 0.5) * 0.3));
           highp vec2 tq = fract(p / 1.3); highp vec2 tid = floor(p / 1.3);
           float joint = smoothstep(0.0, 0.07, min(tq.x, tq.y)) * smoothstep(1.0, 0.93, max(tq.x, tq.y));
-          vec3 pave = vec3(0.70, 0.64, 0.53) * (0.84 + 0.2 * th(tid)) * mix(0.72, 1.0, joint);
+          vec3 pave = vec3(0.72, 0.63, 0.50) * (0.84 + 0.2 * th(tid)) * mix(0.72, 1.0, joint);
           float pv = max(sp.g * step(uPlazaR + 3.0, length(p)), 1.0 - smoothstep(uPlazaR - 0.25, uPlazaR + 0.15, length(p) + (n3 - 0.5) * 0.3));
           col = mix(col, pave, pv);
           col = mix(col, vec3(0.93, 0.95, 0.98) * (0.92 + 0.08 * n3), sp.b * smoothstep(0.2, 0.6, sp.b + (n2 - 0.5) * 0.4));
@@ -382,6 +386,11 @@ function terrainMaterial(splatTex, ext, low, offset) {
           col = mix(col, vec3(0.94, 0.96, 1.0), sn);
           // baked cavity AO (banks, road cuts, valley floors darker; crests a touch lighter) — per vertex, free
           col *= mix(vAo.x, 1.0, sn * 0.6);
+          // tier-0 contact shadows (wall feet + short down-sun smear), cool tint, faded at night
+          float cs = 0.0;
+          if (uCsA.w > 0.0) { vec2 q = (p - uCsA.xy) / (2.0 * uCsA.z) + 0.5; if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) cs = texture2D(uCsTA, vec2(q.x, 1.0 - q.y)).g * uCsA.w; }
+          if (uCsB.w > 0.0) { vec2 q = (p - uCsB.xy) / (2.0 * uCsB.z) + 0.5; if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) cs = max(cs, texture2D(uCsTB, vec2(q.x, 1.0 - q.y)).g * uCsB.w); }
+          col *= mix(vec3(1.0), vec3(0.42, 0.48, 0.62), min(cs * 1.4, 1.0) * (1.0 - 0.7 * uNightT));
           diffuseColor.rgb = col;
         }`);
   };
@@ -496,8 +505,10 @@ export function createBlobs(max = 96) {
     const dx = x - cam.x, dz = z - cam.z; if (dx * dx + dz * dz > 4900) return; // ≤ 70 m
     const gy = heightAt(x, z); if (y - gy > (useY ? 1.2 : 1.7)) return;        // airborne / rider / tall stage: no blob
     if (!useY) y = gy;
-    const k = mesh.count++ * 16, ox = sd.x * r * 0.18, oz = sd.y * r * 0.18;   // nudged away from the sun
-    arr[k] = r; arr[k + 5] = 1; arr[k + 10] = r * 0.9; arr[k + 12] = x + ox; arr[k + 13] = Math.max(gy, y) + 0.04; arr[k + 14] = z + oz; arr[k + 15] = 1;
+    // ellipse stretched down-sun and nudged that way (reads as a short cast shadow, not a disc)
+    const k = mesh.count++ * 16, a = r * 1.3, b = r * 0.85, ox = sd.x * r * 0.4, oz = sd.y * r * 0.4;
+    arr[k] = sd.x * a; arr[k + 1] = 0; arr[k + 2] = sd.y * a; arr[k + 5] = 1; arr[k + 8] = -sd.y * b; arr[k + 9] = 0; arr[k + 10] = sd.x * b;
+    arr[k + 12] = x + ox; arr[k + 13] = Math.max(gy, y) + 0.04; arr[k + 14] = z + oz; arr[k + 15] = 1;
   };
   return {
     mesh,
@@ -701,7 +712,7 @@ function waterMaterial(low) { // menggu-steppe water shader
         vec3 col = mix(deep, skyAt(R, day), fres);
         col = mix(col, col * vec3(1.15, 1.05, 0.85) + vec3(0.03, 0.025, 0.01) * day, smoothstep(-0.6, 0.6, vEdge) * 0.35);
         float sd = max(dot(R, uSunDir), 0.0), md = max(dot(R, uMoonDir), 0.0);
-        col += uSunCol * (pow(sd, 700.0) * 26.0 + pow(sd, 60.0) * 1.2) * day;
+        col += uSunCol * (pow(sd, 700.0) * 9.0 + pow(sd, 60.0) * 1.2) * day; // capped: no blown-out white pond slabs
         col += vec3(0.75, 0.82, 1.0) * (pow(md, 600.0) * 5.0 + pow(md, 70.0) * 0.22) * uNight;
         float alpha = 1.0 - smoothstep(0.0, 1.0, vEdge);
         gl_FragColor = vec4(col, alpha);

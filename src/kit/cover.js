@@ -194,18 +194,31 @@ export function treeGeometry(kind, o = {}) {
   if (far) { // ≤ 40 tris silhouettes
     const H = TREE_H[kind] || 8, narrow = kind === 'poplar' ? 0.16 : kind === 'pine' || kind === 'larch' || kind === 'pine-snow' ? 0.3 : kind === 'shrub' ? 0.7 : 0.42;
     const conical = ['pine', 'larch', 'pine-snow'].includes(kind);
-    const g = conical ? new THREE.ConeGeometry(H * narrow, H * 0.88, 7).translate(0, H * 0.56, 0) : mergeVertices(new THREE.OctahedronGeometry(1, 0).deleteAttribute('normal').deleteAttribute('uv')).scale(H * narrow, H * 0.42, H * narrow).translate(0, H * 0.56, 0);
-    const top = kind === 'pine-snow' || kind === 'birch-rime' ? '#e4e9ee' : kind === 'birch' ? '#a8b860' : kind === 'pine' ? '#2c4a30' : '#5e7a36';
-    colorize(add(g), top, kind === 'pine-snow' ? '#3a5040' : '#2c3a22', 0, H, 0.05);
+    if (conical) { // two stacked tiers (28 tris) read as a spruce, not a teepee
+      const snow = kind === 'pine-snow', dark = snow ? '#2b4437' : kind === 'pine' ? '#1f3424' : '#3e5428';
+      colorize(add(new THREE.ConeGeometry(H * narrow, H * 0.56, 7).translate(0, H * 0.36, 0)), snow ? '#7d909a' : kind === 'pine' ? '#2e4a32' : '#5e7a36', dark, H * 0.08, H * 0.64, 0.05);
+      colorize(add(new THREE.ConeGeometry(H * narrow * 0.66, H * 0.5, 7).translate(0, H * 0.73, 0)), snow ? '#c8d6e2' : kind === 'pine' ? '#355438' : '#6a843c', dark, H * 0.48, H * 0.98, 0.05);
+    } else {
+      // rounded, tapering lathe crown (6 × 3 = 36 tris) instead of a diamond octahedron
+      const pr = [[0, 0.16], [1, 0.4], [0.72, 0.7], [0, 1]].map(([r, y]) => new THREE.Vector2(r * H * narrow * 1.05, H * (0.14 + y * 0.84)));
+      const g = mergeVertices(new THREE.LatheGeometry(pr, 6).deleteAttribute('normal').deleteAttribute('uv'));
+      const top = kind === 'birch-rime' ? '#e4ecf4' : kind === 'birch' ? '#a3b462' : '#6a8440';
+      colorize(add(g), top, '#2f3e26', 0, H, 0.05);
+    }
   } else if (kind === 'poplar') { // 新疆杨: tall narrow column
-    add(trunk(6, 0.22, 0.1, '#a6a696', 6));
-    colorize(add(blob(1, d, 1.3, 1.35, 4.6, 1.35, 0.26).translate(0, 9.0, 0)), C('top', '#8aa64c'), C('bottom', '#3e5a24'), 4.5, 13.6, 0.1, 2, 0.45);
-  } else if (kind === 'willow') {
-    add(trunk(3.2, 0.35, 0.22, '#5a4a38', 7));
-    colorize(add(blob(1, 1, 2, 3.1, 1.7, 3.1, 0.3).translate(0, 5.4, 0)), C('top', '#a2bc62'), C('bottom', '#5a7634'), 3.6, 7.2, 0.1, 3, 0.4);
-    const sk = new THREE.CylinderGeometry(3.0, 3.5, 3.4, low ? 8 : 14, 3, true).translate(0, 3.7, 0); sk.deleteAttribute('uv');
-    const sp = sk.attributes.position; for (let i = 0; i < sp.count; i++) { const a = Math.atan2(sp.getZ(i), sp.getX(i)), w = 1 + 0.12 * Math.sin(a * 7); sp.setXYZ(i, sp.getX(i) * w, sp.getY(i) + (sp.getY(i) < 2.5 ? Math.sin(a * 9) * 0.45 : 0), sp.getZ(i) * w); }
-    colorize(add(sk), '#8cab52', '#5e7c38', 2.0, 5.4, 0.12, 4);
+    // 4 stacked, offset, tapering clusters (not one smooth spindle); same tris as before (low: 4 × 20, desk: 4 × 80)
+    add(trunk(6.5, 0.22, 0.09, '#a6a696', 6));
+    [[0, 5.7, 1.25, 1.9], [0.3, 8.1, 1.15, 2.0], [0.25, 10.5, 0.92, 1.75], [0.12, 12.5, 0.6, 1.25]].forEach(([ox, y, r, sy], i) =>
+      colorize(add(blob(1, low ? 0 : 1, 1.3 + i * 2.1, r, sy, r, 0.24).translate(ox * Math.cos(i * 2.4), y, ox * Math.sin(i * 2.4))), C('top', '#7f9a48'), C('bottom', '#3c5826'), 4.5, 13.6, 0.1, 2 + i, 0.45));
+  } else if (kind === 'willow') { // Jiangnan willow: soft sage crown + drooping lobes (no lampshade skirt)
+    add(trunk(3.1, 0.34, 0.2, '#5a4a38', 7));
+    colorize(add(blob(1, low ? 0 : 1, 2, 2.6, 1.3, 2.6, 0.3).translate(0, 5.4, 0)), C('top', '#86a668'), C('bottom', '#3e5c35'), 3.8, 6.9, 0.1, 3, 0.4);
+    if (low) colorize(add(blob(1, 0, 6, 1.8, 1.0, 1.8, 0.3).translate(0.5, 6.3, -0.3)), C('top', '#86a668'), C('bottom', '#4a6a3e'), 4.8, 7.4, 0.1, 6, 0.3);
+    const nl = low ? 4 : 5;
+    for (let i = 0; i < nl; i++) {
+      const a = (i / nl) * Math.PI * 2 + 0.4, rr = 2.0 + 0.3 * Math.sin(i * 2.7);
+      colorize(add(blob(1, 0, 30 + i, 0.95, 1.9 + 0.25 * Math.cos(i * 1.9), 0.95, 0.22).translate(Math.cos(a) * rr, 3.7 - 0.2 * (i % 2), Math.sin(a) * rr)), C('top', '#7a9c5c'), C('bottom', '#3e5c35'), 1.8, 5.6, 0.12, 31 + i, 0.2);
+    }
   } else if (kind === 'pine' || kind === 'pine-snow') {
     add(trunk(4, 0.28, 0.14, '#5a3e2a', 6));
     const snow = kind === 'pine-snow', n = low ? 3 : 4, seg = low ? 7 : 10;
@@ -214,11 +227,15 @@ export function treeGeometry(kind, o = {}) {
       colorize(add(tier(r, 3.8 - i * 0.35, seg, i * 1.7).translate(0, y + 1.7, 0)), C('top', '#3c5c3a'), C('bottom', '#18301f'), y, y + 3.6, 0.1, 5 + i, 0.5);
       if (snow) colorize(add(tier(r * 0.8, 1.5, seg, i * 1.7).translate(0, y + 2.75, 0)), '#f6f8fa', '#d6e0ea', y + 2, y + 3.4, 0.03);
     }
-  } else if (kind === 'birch' || kind === 'birch-rime') {
-    add(trunk(6.5, 0.16, 0.07, '#ece8e0', 6, '#2a2622'));
+  } else if (kind === 'birch' || kind === 'birch-rime') { // light, asymmetric faceted clusters on a white trunk
     const rime = kind === 'birch-rime';
-    for (let i = 0; i < (low ? 2 : 3); i++) colorize(add(blob(1, low ? 1 : 1, 7 + i, 1.55, 1.9, 1.55, 0.34).translate(Math.sin(i * 2.1) * 0.8, 6.3 + i * 1.3, Math.cos(i * 2.1) * 0.8)),
-      rime ? '#fbfcfe' : C('top', '#c2d070'), rime ? '#c9d6e3' : C('bottom', '#6a8a3a'), 5, 10, 0.1, 9 + i, 0.35);
+    add(trunk(6.5, rime ? 0.2 : 0.16, 0.08, '#ece8e0', 6, '#2a2622'));
+    const nb = low ? 4 : 6;
+    for (let i = 0; i < nb; i++) {
+      const a = i * 2.4, r = 0.95 + 0.25 * Math.sin(i * 1.7), off = 0.55 + 0.4 * (i % 2);
+      colorize(add(blob(1, 0, 7 + i, 1.3 * r, 0.85 * r, 1.15 * r, 0.3).translate(Math.cos(a) * off, 5.9 + i * (low ? 1.2 : 0.8), Math.sin(a) * off)),
+        rime ? '#edf4fc' : C('top', '#a9bd62'), rime ? '#b6cade' : C('bottom', '#5a7a36'), 5, 10, 0.1, 9 + i, 0.3);
+    }
   } else if (kind === 'larch') {
     add(trunk(4, 0.25, 0.1, '#5a3e2a', 6));
     const n = low ? 3 : 4;

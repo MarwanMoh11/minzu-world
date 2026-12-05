@@ -14,24 +14,24 @@ const NOISE = /* glsl */`
 
 const C = (h) => new THREE.Color(h);
 // atmosphere per biome (day). fog = multiplier of WORLD.fog.day
-const ATMO = {
-  market: { zen: '#3a5e94', hor: '#eeaa6c', hs: '#ffd7a8', hg: '#5a4528', sun: '#ffb36b', fog: 1.0 },
-  steppe: { zen: '#3a5e94', hor: '#eeaa6c', hs: '#ffd7a8', hg: '#5a4528', sun: '#ffb36b', fog: 1.0 },
-  oasis: { zen: '#4a6c9c', hor: '#f2bb7c', hs: '#ffe1b4', hg: '#7a5a38', sun: '#ffbe78', fog: 1.25 },
-  watertown: { zen: '#5a7ca2', hor: '#e9c6a4', hs: '#f2e2cc', hg: '#4a5a40', sun: '#ffc48a', fog: 1.6 },
-  loess: { zen: '#46679a', hor: '#efb478', hs: '#ffd9aa', hg: '#6a5030', sun: '#ffb46e', fog: 1.1 },
-  plateau: { zen: '#1d4c9e', hor: '#dcbc92', hs: '#f0eadc', hg: '#5a5040', sun: '#ffc890', fog: 0.5 },
-  snowforest: { zen: '#5a7ca8', hor: '#e6d6c8', hs: '#e8eeff', hg: '#6a7080', sun: '#ffd0a0', fog: 1.35 },
-  wild: { zen: '#3a5e94', hor: '#eeaa6c', hs: '#ffd7a8', hg: '#5a4528', sun: '#ffb36b', fog: 1.0 },
+const ATMO = { // warm key + cool sky fill (shadows go clean blue, not muddy brown); each biome its own sky / haze (PLAN §15)
+  market: { zen: '#2f5f9e', hor: '#e8c89c', hs: '#b8c6da', hg: '#7d6242', sun: '#ffd8a6', fog: 1.0 },
+  steppe: { zen: '#255fb0', hor: '#cfe0dc', hs: '#a8ccf0', hg: '#5e6b36', sun: '#ffdfae', fog: 0.65 },
+  oasis: { zen: '#3a68a8', hor: '#efc088', hs: '#9ebce0', hg: '#7d6242', sun: '#ffd8a2', fog: 1.15 },
+  watertown: { zen: '#4678a8', hor: '#d3e2d6', hs: '#b8d4dc', hg: '#4d6146', sun: '#ffe3bc', fog: 1.15 },
+  loess: { zen: '#3c66a4', hor: '#ecc28e', hs: '#9ebce0', hg: '#7d6242', sun: '#ffdaa6', fog: 1.0 },
+  plateau: { zen: '#1648a8', hor: '#b8d8f4', hs: '#9ec4f5', hg: '#6e634e', sun: '#fff0d6', fog: 0.35 },
+  snowforest: { zen: '#3b6cb5', hor: '#dce8f6', hs: '#b5cff0', hg: '#7f93ad', sun: '#ffebd0', fog: 0.85 },
+  wild: { zen: '#2f62a4', hor: '#e2d2b0', hs: '#a6c4e6', hg: '#6a5a38', sun: '#ffdcaa', fog: 0.9 },
 };
 for (const k in ATMO) for (const f of ['zen', 'hor', 'hs', 'hg', 'sun']) ATMO[k][f] = C(ATMO[k][f]);
-const NIGHT = { zen: C('#02060f'), hor: C('#172a4f'), hs: C('#4a68ad'), hg: C('#0b0f1c'), sun: C('#a9c2ff'), fogMul: WORLD.fog.night / WORLD.fog.day, li: 1.55, hi: 0.68, exp: 1.12, bl: 0.75 }; // more moon, less flat fill
-const SUNBASE = C('#ffb35c');
+const NIGHT = { zen: C('#02060f'), hor: C('#172a4f'), hs: C('#40609f'), hg: C('#0b0f1c'), sun: C('#b8d0ff'), fogMul: WORLD.fog.night / WORLD.fog.day, li: 1.75, hi: 0.7, exp: 1.12, bl: 0.75 }; // more moon, less flat fill
+const SUNBASE = C('#ffd08a');
 const KEYS = ['zen', 'hor', 'hs', 'hg', 'sun']; // hoisted: no per-frame array literals
 // aerial perspective: by day distant land fades towards a cool blue-grey (not the orange horizon) and the haze is thinner
 // → crisp golden hour with depth instead of an orange wash (PLAN §15.12)
-const HAZE = C('#9aabc4'), HAZE_K = 0.32, DAY_FOG_K = 0.55;
-const DAYK = { li: 3.4, hi: 1.25, exp: 1.0, bl: 0.4 };
+const HAZE = C('#93abcc'), HAZE_K = 0.4, DAY_FOG_K = 0.5;
+const DAYK = { li: 3.2, hi: 1.3, exp: 1.0, bl: 0.4 };
 
 /** Global colour grade folded into the ACES tone-map function (no extra pass, a few ALU per pixel; also used by OutputPass
  *  on desktop): gentle saturation and a cool-shadow / warm-highlight split so golden-hour haze doesn't wash out (PLAN §15.12).
@@ -45,9 +45,10 @@ export function installGrade() {
 vec3 ACESFilmicToneMapping( vec3 color ) {
   vec3 c = mzACES( color );
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  c = max( mix( vec3( l ), c, 1.1 ), 0.0 );
-  c *= mix( vec3( 0.93, 0.975, 1.08 ), vec3( 1.0 ), smoothstep( 0.02, 0.4, l ) );
-  return clamp( c, 0.0, 1.0 );
+  c = max( mix( vec3( l ), c, 1.12 ), 0.0 );
+  c *= mix( vec3( 0.93, 0.975, 1.08 ), vec3( 1.02, 1.0, 0.97 ), smoothstep( 0.02, 0.7, l ) );
+  c = clamp( c, 0.0, 1.0 );
+  return mix( c, c * c * ( 3.0 - 2.0 * c ), 0.1 ); // gentle S-curve: firmer midtones on phones (no post pass)
 }`;
 }
 
@@ -71,12 +72,12 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
         float sd = max(dot(d, uSunDir), 0.0), md = max(dot(d, uMoonDir), 0.0);
         float sunSide = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(uSunDir.xz));
         vec3 col = mix(uZenith, uHorizon, pow(1.0 - yy, 3.2));
-        col += vec3(1.0, 0.38, 0.1) * exp(-yy * 16.0) * pow(sunSide, 2.0) * 0.4 * day;
+        col += vec3(1.0, 0.38, 0.1) * exp(-yy * 16.0) * pow(sunSide, 2.0) * 0.16 * day;
         float band = exp(-sq((yy - 0.13) * 6.5));
-        col = mix(col, mix(vec3(0.36, 0.48, 0.56), vec3(1.0, 0.66, 0.34), pow(sunSide, 3.0)), band * 0.32 * day);
+        col = mix(col, mix(vec3(0.36, 0.48, 0.56), vec3(1.0, 0.66, 0.34), pow(sunSide, 3.0)), band * 0.13 * day);
         float belt = exp(-sq((yy - 0.1) * 9.0)) * pow(1.0 - sunSide, 2.0);
-        col = mix(col, vec3(0.66, 0.36, 0.42), belt * 0.42 * day);
-        col = mix(col, vec3(0.26, 0.3, 0.44), exp(-yy * 28.0) * pow(1.0 - sunSide, 2.0) * 0.4 * day);
+        col = mix(col, vec3(0.66, 0.36, 0.42), belt * 0.17 * day);
+        col = mix(col, vec3(0.26, 0.3, 0.44), exp(-yy * 28.0) * pow(1.0 - sunSide, 2.0) * 0.16 * day);
         col += uSunCol * (pow(sd, 4.0) * 0.45 + pow(sd, 24.0) * 0.75 + pow(sd, 320.0) * 2.2) * day;
         col = mix(col, col * vec3(0.82, 0.86, 1.08), (1.0 - sd) * 0.2 * day);
         float sunDisc = smoothstep(0.99935, 0.99965, sd);
@@ -141,15 +142,15 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
           float cl = smoothstep(0.5, 0.8, cn) * smoothstep(0.02, 0.24, yy) * (1.0 - 0.55 * uNight);
           float cn2 = fbm(q + uSunDir.xz * 0.14);
           float lit = clamp((cn - cn2) * 5.0 + 0.55, 0.0, 1.0);
-          vec3 shade = mix(vec3(0.36, 0.26, 0.34), vec3(0.5, 0.42, 0.52), yy);
-          vec3 cloudDay = mix(shade, vec3(1.0, 0.68, 0.42) * 1.15, lit) * (0.75 + 0.4 * cn);
+          vec3 shade = mix(vec3(0.52, 0.56, 0.66), vec3(0.64, 0.68, 0.78), yy);
+          vec3 cloudDay = mix(shade, vec3(1.0, 0.92, 0.8) * 1.1, lit) * (0.75 + 0.4 * cn);
           cloudDay += uSunCol * pow(sd, 7.0) * (1.4 - cl) * 1.3;
           vec3 cloudNight = vec3(0.018, 0.026, 0.048) + vec3(0.07, 0.085, 0.12) * pow(md, 5.0) * lit;
           col = mix(col, mix(cloudDay, cloudNight, uNight), cl * 0.88);
           vec2 cu = mat2(0.8, -0.6, 0.6, 0.8) * (d.xz / (yy + 0.32));
           float ci2 = fbm(vec2(cu.x * 0.7, cu.y * 4.5) + vec2(uTime * 0.012, 0.0));
           float cir = smoothstep(0.52, 0.85, ci2) * smoothstep(0.1, 0.5, yy) * (1.0 - cl);
-          vec3 cirC = mix(mix(vec3(1.0, 0.62, 0.55), vec3(1.0, 0.82, 0.55), sunSide) + uSunCol * pow(sd, 3.0) * 0.6, vec3(0.03, 0.04, 0.07), uNight);
+          vec3 cirC = mix(mix(vec3(0.94, 0.9, 0.92), vec3(1.0, 0.92, 0.8), sunSide) + uSunCol * pow(sd, 3.0) * 0.6, vec3(0.03, 0.04, 0.07), uNight);
           col = mix(col, cirC, cir * 0.45);
           col += moonC * (1.0 - cl * 0.55);
         }
@@ -198,21 +199,21 @@ export function createSky({ scene, renderer, MOBILE, HIGH, tier }) {
   scene.add(group);
 
   // lights: hemi + sun (no extra lights on phones)
-  const hemi = new THREE.HemisphereLight('#ffd7a8', '#5a4528', DAYK.hi);
-  const sun = new THREE.DirectionalLight('#ffb36b', DAYK.li);
+  const hemi = new THREE.HemisphereLight('#a6c2e4', '#7d6242', DAYK.hi);
+  const sun = new THREE.DirectionalLight('#ffdcae', DAYK.li);
   const shadowR = HIGH ? 48 : 32;
   sun.castShadow = tier > 0;
   sun.shadow.mapSize.set(HIGH ? 2048 : 1024, HIGH ? 2048 : 1024);
   Object.assign(sun.shadow.camera, { left: -shadowR, right: shadowR, top: shadowR, bottom: -shadowR, near: 1, far: 400 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
   scene.add(hemi, sun, sun.target);
-  scene.fog = new THREE.FogExp2('#eeaa6c', WORLD.fog.day);
+  scene.fog = new THREE.FogExp2('#e8cba2', WORLD.fog.day);
 
   // state
   let night = 0, nightTarget = 0, nightFrom = 0, nightDur = 3.2, nightT = 1;
   let fogMul = 1, overview = 0, overviewTarget = 0, bloom = null;
   const flash = new THREE.Color(0, 0, 0);
-  const atmo = { zen: C('#3a5e94'), hor: C('#eeaa6c'), hs: C('#ffd7a8'), hg: C('#5a4528'), sun: C('#ffb36b'), fog: 1 };
+  const atmo = { zen: C('#2f5f9e'), hor: C('#e8cba2'), hs: C('#a6c2e4'), hg: C('#7d6242'), sun: C('#ffdcae'), fog: 1 };
   const want = { zen: C(0), hor: C(0), hs: C(0), hg: C(0), sun: C(0), fog: 1 };
   const lightDir = new THREE.Vector3();
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);

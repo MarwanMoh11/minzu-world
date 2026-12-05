@@ -444,6 +444,8 @@ export function createTraffic(app) {
   const MK = makeMesh('packs', PACK_PRIMS, PACKS, POSE.pack, 48, 0.6, 0.2);
   const MV = makeMesh('vehicles', VEH_PRIMS, VEHICLES, POSE.vehicle, 12, 1.3, 0.8);
   const MESHES = [MA, MP, MK, MV];
+  // tier 0 (no shadow map): sun-aligned blob shadows under walkers, animals and carts (riders / packs sit too high → skipped)
+  if (app.blobs) { app.blobs.trackInstances(MA.mesh, 0.85); app.blobs.trackInstances(MP.mesh, 0.4); app.blobs.trackInstances(MV.mesh, 1.05); }
 
   // ---------------------------------------------------------------- group state
   const rnd = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
@@ -633,6 +635,7 @@ export function createTraffic(app) {
       app.picking.remove(root);
       for (const { o } of proxies.values()) app.picking.remove(o);
       root.traverse((o) => { if (o.isObject3D && o.name.startsWith('traffic-hs-')) app.picking.remove(o); });
+      if (app.blobs) app.blobs.untrackTree(root);
       for (const R of MESHES) { R.mesh.geometry.dispose(); R.mesh.material.dispose(); if (R.mesh.customDepthMaterial) R.mesh.customDepthMaterial.dispose(); R.tex.dispose(); R.mesh.dispose(); }
       root.removeFromParent();
     },

@@ -70,6 +70,7 @@ export const PALETTE = {
  * @property {number[]} stand       local [x, z] traveller greeting spot (home is behind it as seen from `standCam`)
  * @property {number[]} standCam    local [x, dy, z] camera spot for the greeting shot
  * @property {{pos:number[], tgt:number[], posP?:number[]}} homeView  local [x, dy, z]; posP = portrait override
+ * @property {{pos:number[], tgt:number[], posP?:number[]}} [introPass]  intro fly-by pose at this culture (local [x, dy, z], gaze ≈ −12…−18°)
  * @property {Object<string, number[]>} compare  theme → local [x, dy, z] anchor (light shaft + fallback focus)
  * @property {Feature[]} features
  */
@@ -82,6 +83,7 @@ export const REGIONS = {
     gate: [65.4, 27.6], roadIn: [[65.4, 27.6], [36, 14], [8, 4]],
     home: [40, 0, -4], stand: [40, 12], standCam: [41, 1.7, 23],
     homeView: { pos: [46, 14, 40], tgt: [0, 4, -8], posP: [52, 22, 52] },
+    introPass: { pos: [28, 19, 8], tgt: [-16, 6, -22], posP: [34, 22, 14] },   // E of the bazaar, gaze W into the mosque gate
     compare: { home: [40, 4, -4], food: [6, 1.2, 6], clothing: [14, 1.6, 10], music: [16, 1.4, -8], festival: [-4, 1.6, -6], sport: [-30, 7, 28] },
     features: [
       { type: 'flat', x: 0, z: -4, r: 38, edge: 14 },                // oasis town core
@@ -98,6 +100,7 @@ export const REGIONS = {
     gate: [-13.6, 79.9], roadIn: [[-13.6, 79.9], [-6, 40], [-2, 14]],
     home: [0, 2.5, 0], stand: [1, 15], standCam: [1, 1.7, 26],
     homeView: { pos: [12.5, 3.8, 16.5], tgt: [0, 1.7, 0], posP: [14, 8.5, 22.5] }, // = menggu-steppe home views
+    introPass: { pos: [10, 9, 27], tgt: [-2, 2.8, -6], posP: [12, 10.5, 33] },  // low from the S: hero ger, ovoo hill behind
     compare: { home: [0, 4.5, 0], food: [-4, 1.2, 10], clothing: [7, 1.8, -1], music: [2.1, 1.6, 5.4], festival: [44, 2.5, 0], sport: [-16, 1.6, 18] },
     features: [
       { type: 'hill', x: -10, z: -64, h: 8.5, sigma: 13 },           // ovoo hill (same as menggu-steppe)
@@ -110,6 +113,7 @@ export const REGIONS = {
     gate: [-64.4, -29.9], roadIn: [[-64.4, -29.9], [-40, -18], [-11, -5], [6, 6]],
     home: [-38, 0, -50], stand: [-38, -30], standCam: [-37, 1.7, -19],
     homeView: { pos: [-58, 16, 26], tgt: [0, 3, -6], posP: [-64, 24, 38] },
+    introPass: { pos: [-38, 20, 14], tgt: [14, 5, -22], posP: [-46, 23, 20] },  // SW of the bridge, gaze NE: canal → bridge → pagoda
     compare: { home: [-38, 4, -50], food: [-4, 1.2, 8], clothing: [-11, 3.2, -5], music: [10, 1.6, 12], festival: [16, 2, 16], sport: [32, 1.4, 22] },
     features: [
       { type: 'flat', x: 0, z: 0, r: 46, edge: 16 },
@@ -126,10 +130,12 @@ export const REGIONS = {
     gate: [7.3, 40.3], roadIn: [[7.3, 40.3], [10, 20], [10, -16]],               // the N–S lane of the quarter (x ≈ 10)
     home: [24, 0, 18], stand: [12, 18], standCam: [1, 1.7, 18],
     homeView: { pos: [32, 14, 46], tgt: [-6, 5, -6], posP: [36, 22, 58] },
+    introPass: { pos: [30, 17, 28], tgt: [-8, 6, -8], posP: [36, 20, 34] },    // SE, gaze NW: mosque gate + 邦克楼 on the skyline
     compare: { home: [24, 3.5, 18], food: [17, 1.4, 6], clothing: [10, 1.6, 26], music: [-24, 1.5, 20], festival: [8, 3, -8], sport: [-22, 1.4, 32] },
     features: [
       { type: 'flat', x: 0, z: 0, r: 32, edge: 12 },
       { type: 'flatRect', x: -10, z: -8, w: 38, d: 26, edge: 6 },  // mosque compound, E–W axis: 牌楼 gate at EAST end (x≈8), prayer hall at WEST end
+      { type: 'flat', x: -22, z: 32, r: 7.5, edge: 5 },            // 掼牛 ring pad (no slope poking through the sand)
       { type: 'lake', x: 32, z: -6, r: 7, depth: 1.0 },            // 塞上湖城 wetland pond
       { type: 'ridge', pts: [[-95, -70], [-105, -5]], h: 30, w: 40, tag: 'helan' }, // 贺兰山-style ridge to the west (backdrop)
     ],
@@ -140,6 +146,7 @@ export const REGIONS = {
     gate: [59.6, -47.1], roadIn: [[59.6, -47.1], [40, -32], [12, -8]],
     home: [40, 0, -54], stand: [40, -38], standCam: [41, 1.7, -27],
     homeView: { pos: [70, 16, -64], tgt: [-10, 10, 14], posP: [78, 24, -76] },
+    introPass: { pos: [38, 30, -36], tgt: [-18, 9, 16], posP: [48, 34, -46] },  // NE, gaze SW up the monastery's sunlit face
     compare: { home: [40, 4, -54], food: [50, 1.4, 24], clothing: [8, 1.6, 2], music: [0, 1.6, 12], festival: [52, 4, -40], sport: [28, 1.2, 10] },
     features: [
       { type: 'flat', x: 10, z: -10, r: 30, edge: 14 },
@@ -155,6 +162,7 @@ export const REGIONS = {
     gate: [-55.9, 35.1], roadIn: [[-55.9, 35.1], [-36, 26], [-6, 8]],
     home: [-30, 0, 12], stand: [-30, 27], standCam: [-29, 1.7, 38],
     homeView: { pos: [-62, 14, 56], tgt: [0, 4, -8], posP: [-70, 22, 66] },
+    introPass: { pos: [-40, 18, 30], tgt: [6, 4, -24], posP: [-46, 21, 36] },   // SW, gaze NE: village → frozen river → palace roof
     compare: { home: [-30, 4, 12], food: [-18, 1.2, 20], clothing: [-8, 1.7, 6], music: [6, 1.6, 14], festival: [-22, 4, 26], sport: [20, 1.2, 18] },
     features: [
       { type: 'flat', x: -4, z: 6, r: 34, edge: 14 },              // village clearing (forest grows outside ~r 40)
@@ -183,7 +191,7 @@ export const MARKET = {
 export const WORLD = {
   extent: 1000,                 // terrain covers [-extent, extent]²
   outer: { r0: 400, r1: 900 },  // outer mountain ring rises between r0 and r1 (bearing-dependent: see PLAN §3.3)
-  sunDir: [-0.82, 0.36, -0.44], // late-afternoon golden sun from the WNW (normalised by core)
+  sunDir: [0.68, 0.54, 0.49],   // warm sun from the ESE, ~33° up: front 3/4 light on every region's facades / gates (normalised by core)
   moonDir: [-0.37, 0.30, -0.88],
   fog: { day: 0.0019, night: 0.0028, overview: 0.0006 },
   cameraFar: 2600,

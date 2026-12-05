@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { REGIONS, MARKET, MARKET_ID, ALL_IDS, LOD } from '../contracts.js';
 import { LAYOUT as STUB_LAYOUT } from '../regions/stub.js';
+import { groundRegion } from './ground.js';
 
 const KIT = ['geo', 'rig', 'costumes', 'human', 'crowd', 'horse', 'cover', 'mat', 'tex', 'fx', 'props'];
 const TEX_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap', 'lightMap', 'specularMap', 'envMap'];
@@ -114,6 +115,10 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
         inst.group.visible = false; inst.group.userData.ns = id === 'stub' ? MARKET_ID : id;
         scene.add(inst.group);
         addBlobs(inst.group);
+        try { // wall-base AO (all tiers) + tier-0 contact shadows (1 call), PLAN §15
+          e.cs = await groundRegion(inst.group, { heightAt, extent: e.L.R + 8, sunDir: U.sunDir.value, contact: MOBILE || app.tier() === 0, idle });
+          if (e.shown) useContact(e);
+        } catch (err) { console.warn(`[regions] ${id} ground pass failed`, err); }
         e.inst = inst; e.state = 'ready';
         app.picking && app.picking.addRegion(id, inst);
         return inst;
@@ -138,9 +143,20 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
       } else if (o.isInstancedMesh && crowdKey(o.material)) B.trackInstances(o, 0.42);
     });
   }
+  /** Contact-shadow mask slots sampled by the terrain shader: A = market, B = the region shown last (phones show one at a time). */
+  const csSlot = { csA: null, csB: null };
+  function useContact(e) {
+    if (!e.cs) return;
+    const k = e.id === MARKET_ID ? 'csA' : 'csB';
+    U[k + 'Tex'].value = e.cs.tex; U[k].value.set(e.cs.cx, e.cs.cz, e.cs.E, app.tier() === 0 ? 1 : 0); csSlot[k] = e.id;
+  }
+  function dropContact(e) {
+    for (const k in csSlot) if (csSlot[k] === e.id) { U[k].value.w = 0; U[k + 'Tex'].value = null; csSlot[k] = null; }
+  }
   function setShown(e, on) {
     if (e.shown === on) return;
     e.shown = on;
+    if (on) useContact(e); else dropContact(e);
     if (e.inst) e.inst.group.visible = on;
     if (e.far) e.far.group.visible = !on;
     if (!on) e.hiddenAt = performance.now();
@@ -169,6 +185,7 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     try { e.inst.dispose && e.inst.dispose(); } catch (err) { console.warn(`[regions] ${e.id}.dispose failed`, err); }
     scene.remove(e.inst.group);
     if (app.blobs) app.blobs.untrackTree(e.inst.group);
+    dropContact(e); if (e.cs) { e.cs.tex.dispose(); e.cs = null; }
     freeTree(e.inst.group);
     // kit textures made during this region's create() (merged-away materials, crowd palettes); disposing one another live module
     // still uses only frees GPU memory — three re-uploads it on next use
@@ -228,6 +245,7 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
   }
 
   function setTier(t) {
+    for (const k in csSlot) if (csSlot[k]) U[k].value.w = t === 0 ? 1 : 0;
     for (const id of ids) { R[id].ctx.tier = t; for (const cb of tierCbs[id] || []) { try { cb(t); } catch (err) { console.warn(`[regions] ${id} onTier failed`, err); } } }
   }
 
