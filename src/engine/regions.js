@@ -1,0 +1,241 @@
+// core: region registry + loader (PLAN §3, §3.1). Content modules (cards) load at boot; region modules + the kit are
+// dynamic import()ed when first needed: warm() builds the far proxies after the first interactive frame (one module per
+// idle slice), create() runs by distance with ctx.idle(); show/hide/dispose by LOD hysteresis + maxFull; full GPU dispose.
+// Every module call is wrapped: a broken module keeps its far proxy (or nothing) and never breaks the site.
+import * as THREE from 'three';
+import { REGIONS, MARKET, MARKET_ID, ALL_IDS, LOD } from '../contracts.js';
+import { LAYOUT as STUB_LAYOUT } from '../regions/stub.js';
+
+const KIT = ['geo', 'rig', 'costumes', 'human', 'crowd', 'horse', 'cover', 'mat', 'tex', 'fx', 'props'];
+const TEX_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap', 'lightMap', 'specularMap', 'envMap'];
+
+export async function createRegions(app, { solo = null, extra = [] } = {}) {
+  const { scene, camera, renderer, heightAt, U, MOBILE, HIGH } = app;
+  const ids = [...ALL_IDS, ...extra.filter((x) => !ALL_IDS.includes(x))];
+  const layoutOf = (id) => (id === MARKET_ID ? MARKET : id === 'stub' ? STUB_LAYOUT : REGIONS[id]);
+  const R = {};
+  const contents = {};
+  const tierCbs = {};
+
+  // ---------------------------------------------------------------- kit (lazy, shared; never required for boot)
+  const kit = {};
+  let kitPromise = null;
+  const loadKit = () => kitPromise || (kitPromise = Promise.allSettled(KIT.map((k) => import(`../kit/${k}.js`))).then((mods) => {
+    mods.forEach((m, i) => { if (m.status === 'fulfilled') kit[KIT[i]] = m.value; });
+    try { if (kit.mat && kit.mat.setUniforms) kit.mat.setUniforms(U); } catch (e) { console.warn('[regions] kit.mat.setUniforms failed', e); }
+    return kit;
+  }));
+
+  // ---------------------------------------------------------------- content (small, at boot: cards must open anywhere)
+  const contentIds = ids.filter((id) => id !== 'stub');
+  const [cont, feat] = await Promise.all([
+    Promise.allSettled(contentIds.map((id) => import(`../content/${id}.js`))),
+    Promise.allSettled(['traveller', 'ceremony'].map((id) => import(`../content/${id}.js`))),
+  ]);
+  contentIds.forEach((id, i) => {
+    if (cont[i].status === 'fulfilled') contents[id] = cont[i].value; else { contents[id] = {}; console.warn(`[regions] content/${id}.js failed`, cont[i].reason); }
+  });
+  ['traveller', 'ceremony'].forEach((id, i) => { contents[id] = feat[i].status === 'fulfilled' ? feat[i].value : {}; });
+  if (ids.includes('stub')) contents.stub = contents.market;
+
+  // frame-sliced idle: yields to the next frame once ~6 ms of work has been done in this one
+  let sliceStart = performance.now();
+  const idle = () => (performance.now() - sliceStart < 6 ? Promise.resolve() : new Promise((r) => requestAnimationFrame(() => { sliceStart = performance.now(); r(); })));
+
+  function makeCtx(id) {
+    const L = layoutOf(id), c = new THREE.Vector3(L.center[0], 0, L.center[1]);
+    tierCbs[id] = [];
+    return {
+      THREE, id, center: c, layout: L, heightAt, hl: (lx, lz) => heightAt(c.x + lx, c.z + lz), U, MOBILE, HIGH,
+      tier: app.tier(), onTier: (cb) => tierCbs[id].push(cb), kit, ui: { onCardClose: (cb) => app.ui.onCardClose(cb) }, audio: app.audio, idle, camera, renderer,
+    };
+  }
+  for (const id of ids) {
+    const L = layoutOf(id);
+    R[id] = {
+      id, L, mod: null, modPromise: null, ctx: makeCtx(id), center: new THREE.Vector3(L.center[0], 0, L.center[1]),
+      far: null, farTried: false, inst: null, state: 'none', promise: null,
+      shown: false, pinned: false, hiddenAt: 0, wantUntil: 0, failed: null, dist: 1e9, want: false, forced: false,
+    };
+  }
+
+  /** Dynamic import of a region module (+ kit) on first need → module or null. */
+  function loadModule(id) {
+    const e = R[id];
+    if (!e) return Promise.resolve(null);
+    if (!e.modPromise) {
+      e.modPromise = Promise.all([import(`../regions/${id}.js`), loadKit()]).then(([m]) => (e.mod = m)).catch((err) => {
+        console.warn(`[regions] ${id}.js failed to load`, err); e.failed = 'import'; return null;
+      });
+    }
+    return e.modPromise;
+  }
+  async function buildFar(id) {
+    const e = R[id];
+    if (e.farTried) return;
+    e.farTried = true;
+    const mod = await loadModule(id);
+    if (!mod || !mod.createFar) return;
+    try {
+      const f = mod.createFar(e.ctx);
+      if (f && f.group) {
+        f.group.position.copy(e.center); f.group.name = `far-${id}`; f.group.visible = !e.shown;
+        scene.add(f.group); e.far = f;
+        if (api.onFar) api.onFar(id, f.group);
+      }
+    } catch (err) { console.warn(`[regions] ${id}.createFar failed`, err); }
+  }
+  /** After the first interactive frame: import modules one by one (nearest first) and build far proxies. */
+  async function warm() {
+    const cp = camera.position;
+    const order = ids.filter((id) => id !== 'stub' || solo === 'stub')
+      .sort((a, b) => Math.hypot(cp.x - R[a].center.x, cp.z - R[a].center.z) - Math.hypot(cp.x - R[b].center.x, cp.z - R[b].center.z));
+    for (const id of order) { await buildFar(id); await idle(); }
+  }
+
+  // ---------------------------------------------------------------- create / show / hide / dispose
+  function load(id) {
+    const e = R[id];
+    if (!e || e.failed) return Promise.resolve(null);
+    if (e.promise) return e.promise;
+    e.state = 'loading';
+    e.promise = (async () => {
+      try {
+        const mod = await loadModule(id);
+        if (!mod) throw new Error('module unavailable');
+        buildFar(id);
+        e.ctx.tier = app.tier();
+        const seq0 = kit.geo && kit.geo.texSeq0 ? kit.geo.texSeq0() : 0;
+        const inst = await mod.create(e.ctx);
+        e.texRange = [seq0, kit.geo && kit.geo.texSeq0 ? kit.geo.texSeq0() : 0];
+        if (!inst || !inst.group) throw new Error('create() returned no group');
+        inst.group.position.copy(e.center); inst.group.name = `region-${id}`;
+        inst.group.visible = false; inst.group.userData.ns = id === 'stub' ? MARKET_ID : id;
+        scene.add(inst.group);
+        e.inst = inst; e.state = 'ready';
+        app.picking && app.picking.addRegion(id, inst);
+        return inst;
+      } catch (err) {
+        console.warn(`[regions] ${id}.create failed`, err);
+        e.failed = e.failed || 'create'; e.state = 'failed'; e.promise = null;
+        return null;
+      }
+    })();
+    return e.promise;
+  }
+  function setShown(e, on) {
+    if (e.shown === on) return;
+    e.shown = on;
+    if (e.inst) e.inst.group.visible = on;
+    if (e.far) e.far.group.visible = !on;
+    if (!on) e.hiddenAt = performance.now();
+  }
+  /** Full GPU release of a region subtree: geometries, materials, their textures (three re-uploads anything reused later). */
+  function freeTree(root) {
+    const mats = new Set(), texs = new Set();
+    root.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.isInstancedMesh || o.isSkinnedMesh) { try { o.dispose(); } catch (e) { /* ignore */ } }
+      if (o.skeleton) { try { o.skeleton.dispose(); } catch (e) { /* ignore */ } } // bone DataTexture
+      for (const dm of [o.customDepthMaterial, o.customDistanceMaterial]) if (dm) mats.add(dm);
+      const m = o.material; if (!m) return;
+      (Array.isArray(m) ? m : [m]).forEach((mm) => mats.add(mm));
+    });
+    for (const m of mats) {
+      for (const k of TEX_KEYS) if (m[k] && m[k].isTexture) texs.add(m[k]);
+      if (m.userData && m.userData.extraTextures) for (const t of m.userData.extraTextures) if (t && t.isTexture) texs.add(t);
+      if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture) texs.add(v); }
+      m.dispose();
+    }
+    for (const t of texs) t.dispose();
+  }
+  function dispose(e) {
+    if (!e.inst) return;
+    try { e.inst.dispose && e.inst.dispose(); } catch (err) { console.warn(`[regions] ${e.id}.dispose failed`, err); }
+    scene.remove(e.inst.group);
+    freeTree(e.inst.group);
+    // kit textures made during this region's create() (merged-away materials, crowd palettes); disposing one another live module
+    // still uses only frees GPU memory — three re-uploads it on next use
+    if (e.texRange && kit.geo && kit.geo.TEX_LOG) for (const t of [...kit.geo.TEX_LOG]) { const q = t.userData.kitSeq; if (q > e.texRange[0] && q <= e.texRange[1]) { t.dispose(); kit.geo.TEX_LOG.delete(t); } }
+    app.picking && app.picking.removeRegion(e.id);
+    e.inst = null; e.promise = null; e.state = 'none'; e.shown = false;
+    tierCbs[e.id].length = 0;
+    if (e.far) e.far.group.visible = true;
+  }
+
+  // ---------------------------------------------------------------- per frame (no allocations)
+  let overview = false;
+  const camLocal = new THREE.Vector3();
+  const view = { lod: 1, camDist: 0, camLocal };
+  const near = (k) => (MOBILE ? LOD[k].phone : LOD[k].desk);
+  const maxFull = MOBILE ? LOD.maxFull.phone : LOD.maxFull.desk;
+  const list = ids.filter((id) => id !== 'stub' || solo === 'stub').map((id) => R[id]);
+  const cand = [];
+  const byDist = (a, b) => (a.forced ? -1e6 : 0) + a.dist - ((b.forced ? -1e6 : 0) + b.dist);
+
+  function update(time, dt, night) {
+    const cp = camera.position, now = performance.now(), high = cp.y > LOD.overviewAltitude || overview;
+    cand.length = 0;
+    let pinnedN = 0, alive = 0;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      e.dist = Math.hypot(cp.x - e.center.x, cp.z - e.center.z) - e.L.R;
+      if (solo && e.id !== solo) { e.want = false; continue; }
+      e.forced = !!(e.pinned || e.wantUntil > now || solo === e.id);
+      if (e.id === MARKET_ID) e.want = e.dist < 200 - e.L.R;
+      else e.want = e.forced || (e.shown ? e.dist < near('hide') : e.dist < near('show'));
+      if (high && solo !== e.id) e.want = false;
+      if ((e.forced || e.dist < near('preload')) && !e.inst && !e.promise && !e.failed) load(e.id);
+      if (e.want && e.id !== MARKET_ID) { if (e.pinned) pinnedN++; else cand.push(e); }
+      if (e.inst && e.id !== MARKET_ID) alive++;
+    }
+    cand.sort(byDist);
+    for (let i = 0; i < cand.length; i++) if (i + pinnedN >= maxFull && solo !== cand[i].id) cand[i].want = false;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      setShown(e, !!(e.want && e.inst));
+      if (e.inst && !e.shown && !e.pinned && e.id !== MARKET_ID && now - e.hiddenAt > LOD.disposeAfter * 1000 && alive > maxFull) { dispose(e); alive--; }
+    }
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.far && e.far.update && e.far.group.visible) { try { e.far.update(time, dt, night); } catch (err) { console.warn(`[regions] ${e.id} far update failed`, err); e.far.update = null; } }
+      if (!e.inst || !e.shown) continue;
+      camLocal.set(cp.x - e.center.x, cp.y, cp.z - e.center.z);
+      view.lod = e.dist < LOD.near ? 0 : 1; view.camDist = Math.hypot(camLocal.x, camLocal.z);
+      const det = e.inst.group.userData.detail;
+      if (det && det.isObject3D) det.visible = view.lod === 0;
+      try { e.inst.update && e.inst.update(time, dt, night, view); } catch (err) {
+        console.warn(`[regions] ${e.id}.update failed — showing its far proxy`, err);
+        e.failed = 'update'; dispose(e);
+      }
+    }
+  }
+
+  function setTier(t) {
+    for (const id of ids) { R[id].ctx.tier = t; for (const cb of tierCbs[id] || []) { try { cb(t); } catch (err) { console.warn(`[regions] ${id} onTier failed`, err); } } }
+  }
+
+  const api = {
+    ids, update, setTier, load, warm, loadModule, onFar: null,
+    /** Dispose a full region now (tests / memory checks); it rebuilds on demand. */
+    unload: (id) => { const e = R[id]; if (e && e.inst && !e.pinned && id !== MARKET_ID) { setShown(e, false); dispose(e); } },
+    layout: layoutOf,
+    center: (id) => (R[id] ? R[id].center.clone() : new THREE.Vector3()),
+    toWorld: (id, lx, ly, lz) => { const c = R[id] ? R[id].center : new THREE.Vector3(); return new THREE.Vector3(c.x + lx, ly, c.z + lz); },
+    /** Module if already imported (sync); use loadModule(id) to import on demand. */
+    module: (id) => (R[id] ? R[id].mod : null),
+    content: (id) => contents[id] || {},
+    instance: (id) => (R[id] ? R[id].inst : null),
+    ctx: (id) => (R[id] ? R[id].ctx : null),
+    /** Load (if needed) and keep it shown for 10 s (enough to fly in); → instance or null. */
+    ensure: async (id) => { const e = R[id]; if (!e) return null; e.wantUntil = performance.now() + 10000; return load(id); },
+    pin: (id, on) => { if (R[id]) { R[id].pinned = !!on; if (on) load(id); } },
+    setOverview: (on) => { overview = !!on; app.world && app.world.setOverview && app.world.setOverview(on); },
+    market: () => (R[MARKET_ID] ? R[MARKET_ID].inst : null),
+    isShown: (id) => !!(R[id] && R[id].shown),
+    far: (id) => (R[id] && R[id].far ? R[id].far.group : null),
+    state: () => Object.fromEntries(ids.map((id) => { const e = R[id]; return [id, { state: e.state, shown: e.shown, far: !!(e.far && e.far.group.visible), module: !!e.mod, pinned: e.pinned, dist: Math.round(e.dist), failed: e.failed }]; })),
+    summary: () => { let f = 0, n = 0; for (const id of ids) { if (R[id].shown) f++; if (R[id].far && R[id].far.group.visible) n++; } return `full ${f}  far ${n}`; },
+  };
+  return api;
+}

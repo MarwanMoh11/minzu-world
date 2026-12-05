@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>民族 · ستة شعوب</title>
+<meta name="theme-color" content="#0E2140">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230E2140'/%3E%3Ccircle cx='32' cy='32' r='17' fill='none' stroke='%23D9A441' stroke-width='3'/%3E%3Cg fill='%23F6F0E4'%3E%3Ccircle cx='32' cy='15' r='4'/%3E%3Ccircle cx='46.7' cy='23.5' r='4'/%3E%3Ccircle cx='46.7' cy='40.5' r='4'/%3E%3Ccircle cx='32' cy='49' r='4'/%3E%3Ccircle cx='17.3' cy='40.5' r='4'/%3E%3Ccircle cx='17.3' cy='23.5' r='4'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='5' fill='%23B8332B'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;600&family=Noto+Sans:ital,wght@0,400;0,500;1,400&family=Noto+Sans+SC:wght@400;500&family=Noto+Serif+SC:wght@600;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/ceremony.css">
+<link rel="stylesheet" href="css/journey.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="glow" aria-hidden="true"></div>
+
+<div id="loader">
+  <svg class="knot" viewBox="0 0 100 100" aria-hidden="true">
+    <g fill="none" stroke="#D9A441" stroke-width="3">
+      <rect x="25" y="25" width="50" height="50" transform="rotate(45 50 50)"/>
+      <rect x="33" y="33" width="34" height="34" transform="rotate(45 50 50)"/>
+      <circle cx="50" cy="50" r="44" stroke-dasharray="6 6"/>
+    </g>
+  </svg>
+  <div class="ld-zh" data-i18n="loading"></div>
+  <div class="ld-ar" dir="rtl" lang="ar" data-i18n="loading" data-f="ar"></div>
+</div>
+
+<header id="title">
+  <div class="t-orn" aria-hidden="true"></div>
+  <h1 class="t-zh" data-i18n="title"></h1>
+  <div class="t-py" data-i18n="title" data-f="py"></div>
+  <div class="t-ar" dir="rtl" lang="ar" data-i18n="title" data-f="ar"></div>
+  <div class="t-sub"><span data-i18n="title" data-f="subZh"></span></div>
+</header>
+
+<div id="hotspots" aria-hidden="true"></div>
+
+<aside id="card" aria-hidden="true" role="dialog">
+  <div class="card-grip" aria-hidden="true"></div>
+  <button class="card-x" type="button" data-i18n-label="close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div class="card-body">
+    <div class="card-chip"><i></i><span class="chip-zh"></span><b>·</b><span class="chip-ar" dir="rtl" lang="ar"></span></div>
+    <div class="card-head">
+      <div class="card-zhwrap"><h2 class="card-zh"></h2><div class="card-py"></div></div>
+      <div class="card-ar-title" dir="rtl" lang="ar"></div>
+    </div>
+    <div class="card-orn" aria-hidden="true"></div>
+    <p class="card-szh"></p>
+    <p class="card-spy"></p>
+    <p class="card-sar" dir="rtl" lang="ar"></p>
+    <div class="card-actions"></div>
+  </div>
+</aside>
+
+<aside id="travel" aria-hidden="true" role="dialog">
+  <div class="card-grip" aria-hidden="true"></div>
+  <button class="card-x" type="button" data-i18n-label="close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div class="tr-body">
+    <div class="tr-head"><span class="tr-zh" data-i18n="menu"></span><span class="tr-ar" dir="rtl" lang="ar" data-i18n="menu" data-f="ar"></span></div>
+    <svg class="tr-map" aria-hidden="true"></svg>
+    <div class="tr-rows"></div>
+    <div class="tr-tools">
+      <button type="button" id="btn-time">
+        <svg viewBox="0 0 24 24" class="i-sun"><circle cx="12" cy="12" r="4.5"/><g stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>
+        <svg viewBox="0 0 24 24" class="i-moon"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+        <span class="b-zh"></span><span class="b-ar" dir="rtl" lang="ar"></span>
+      </button>
+      <button type="button" id="btn-home">
+        <svg viewBox="0 0 24 24"><path d="M3 13 12 5l9 8v1H3z"/><path d="M5 14h14v6H5z"/></svg>
+        <span class="b-zh" data-i18n="home"></span><span class="b-ar" dir="rtl" lang="ar" data-i18n="home" data-f="ar"></span>
+      </button>
+    </div>
+  </div>
+</aside>
+
+<div id="hint"><span data-i18n="hint"></span><span dir="rtl" lang="ar" data-i18n="hint" data-f="ar"></span></div>
+
+<nav id="dock">
+  <button type="button" id="btn-map">
+    <svg viewBox="0 0 24 24"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z" fill="none" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v13.5M15 6.5V20" fill="none" stroke-width="1.6"/></svg>
+    <span class="b-zh" data-i18n="dock.map"></span><span class="b-ar" dir="rtl" lang="ar" data-i18n="dock.map" data-f="ar"></span>
+  </button>
+  <button type="button" id="btn-compare">
+    <svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5" fill="none" stroke-width="1.8"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg>
+    <span class="b-zh" data-i18n="dock.compare"></span><span class="b-ar" dir="rtl" lang="ar" data-i18n="dock.compare" data-f="ar"></span>
+  </button>
+  <button type="button" id="btn-traveller">
+    <svg viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="2.2"/><path d="M12 7.5 9 13l3 2-1.5 6M12 7.5l3.5 4.5 3 1M10 12l-3.5 2M12 15l4 6" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="b-zh" data-i18n="dock.traveller"></span><span class="b-ar" dir="rtl" lang="ar" data-i18n="dock.traveller" data-f="ar"></span>
+  </button>
+  <button type="button" id="btn-ceremony">
+    <svg viewBox="0 0 24 24"><path d="M12 2.5l1.6 4.4 4.6-1.7-2.2 4.3 4.5 2-4.6 1.4 1.4 4.6-4.1-2.6L12 19l-1.2-4.1-4.1 2.6 1.4-4.6L3.5 11.5l4.5-2-2.2-4.3 4.6 1.7z"/><path d="M12 19v3" stroke-width="1.6"/></svg>
+    <span class="b-zh" data-i18n="dock.ceremony"></span><span class="b-ar" dir="rtl" lang="ar" data-i18n="dock.ceremony" data-f="ar"></span>
+  </button>
+  <button type="button" id="btn-sound" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><g class="waves" fill="none" stroke-width="2" stroke-linecap="round"><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/></g><g class="mute" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M16 9.5l5 5M21 9.5l-5 5"/></g></svg>
+    <span class="b-zh" data-i18n="dock.sound"></span><span class="b-ar" dir="rtl" lang="ar" data-i18n="dock.sound" data-f="ar"></span>
+  </button>
+</nav>
+
+<button id="mode-x" type="button" data-i18n-label="close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+<button id="skip" type="button"><span data-i18n="skip"></span><span dir="rtl" lang="ar" data-i18n="skip" data-f="ar"></span></button>
+
+<div id="banner" aria-live="polite"></div>
+<div id="countdown" aria-live="assertive"></div>
+<div id="ov-compare" class="ov"></div>
+<div id="ov-ceremony" class="ov"></div>
+<div id="ov-journey" class="ov"></div>
+
+<script type="module">import { applyI18n } from './src/i18n.js'; applyI18n(document);</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

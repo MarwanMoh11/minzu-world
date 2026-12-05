@@ -1,0 +1,45 @@
+/* 盛典 · المهرجان الكبير — ceremony agent (W2). Core owns #banner / #countdown / #glow base styles (css/style.css). */
+
+/* pinyin legibility (PLAN §15.11): Noto Sans keeps ō/ī macrons in place */
+body.mode-ceremony #banner .py { font-family: 'Noto Sans', 'Noto Sans SC', system-ui, sans-serif; letter-spacing: .12em; }
+body.mode-ceremony #banner .zh, body.mode-ceremony #banner .ar { text-shadow: 0 2px 18px rgba(0, 0, 0, .85), 0 0 2px rgba(0, 0, 0, .6); }
+/* during the ceremony the banner sits a little lower in portrait so it clears the notch and the ✕ */
+@media (max-width: 720px) and (orientation: portrait) {
+  body.mode-ceremony #banner { top: max(70px, calc(env(safe-area-inset-top) + 62px)); }
+  body.mode-ceremony #banner .bl:first-child .zh { font-size: clamp(30px, 10vw, 46px); }
+}
+/* landscape phones: compact banner, keep the stage free */
+@media (max-height: 500px) {
+  body.mode-ceremony #banner { width: min(60vw, 560px); }
+  body.mode-ceremony #banner .bl:first-child .zh { font-size: clamp(24px, 6vh, 34px); }
+  body.mode-ceremony #banner .bl:not(:first-child) .zh { font-size: 14px; }
+  body.mode-ceremony #banner .py { font-size: 11px; }
+  body.mode-ceremony #banner .ar { font-size: 14px; }
+  body.mode-ceremony #banner .bl:first-child .ar { font-size: 15px; }
+  body.mode-ceremony #banner .bar { margin: 4px auto; width: 80px; }
+  #countdown .zh { font-size: clamp(90px, 40vh, 180px); }
+  #countdown .ar { font-size: clamp(30px, 12vh, 60px); }
+}
+
+/* host-only status chip (audience phones never see it) */
+#cer-chip { position: fixed; z-index: 31; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top));
+  display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; border-radius: 999px; font-size: 12px; line-height: 1.2;
+  color: var(--cream, #F6F0E4); background: rgba(14, 33, 64, .72); border: 1px solid rgba(217, 164, 65, .35); backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px); pointer-events: none; white-space: nowrap; }
+#cer-chip b { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; color: #0E2140; background: #6fcf8f; }
+#cer-chip.off b { background: #e06a5c; }
+#cer-chip span[dir="rtl"] { opacity: .75; }
+/* host dock button: a gentle gold pulse so the presenter finds «开幕» */
+#btn-ceremony.cer-host { box-shadow: inset 0 0 0 1px rgba(217, 164, 65, .55); }
+#btn-ceremony.cer-host .b-zh { color: var(--gold, #D9A441); }
+
+/* tap-to-join overlay during the ceremony: centred low, above the dock area */
+body.mode-ceremony #ov-tapToJoin { bottom: max(28px, calc(env(safe-area-inset-bottom) + 18px)); }
+
+/* emblem firework on screen: the banner fades so the sky shape reads cleanly */
+body.cer-sky #banner.on { opacity: 0; transform: translate(-50%, -14px); }
+/* small phones: the host chip wraps (Arabic on its own line) and never runs under the ✕ */
+#cer-chip { flex-wrap: wrap; max-width: calc(100vw - 84px); white-space: normal; border-radius: 14px; }
+#cer-chip span[dir="rtl"] { flex-basis: 100%; padding-left: 22px; }
+/* core's after-intro hint line never shows over the ceremony */
+body.mode-ceremony #hint { opacity: 0 !important; }

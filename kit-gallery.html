@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>kit</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #0E2140; overflow: hidden; }
+  canvas { display: block; }
+  #info { position: fixed; left: 8px; top: 8px; font: 12px/1.35 ui-monospace, Menlo, monospace; color: #F6F0E4; background: rgba(14,33,64,.7); padding: 6px 8px; border-radius: 6px; white-space: pre; pointer-events: none; }
+  #nav { position: fixed; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 4px; max-width: 60vw; justify-content: flex-end; }
+  #nav button { font: 12px ui-monospace, Menlo, monospace; background: #1F4E8C; color: #F6F0E4; border: 0; border-radius: 4px; padding: 4px 7px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="info"></div>
+<div id="nav"></div>
+<script type="module">
+// Dev-only page (never linked): orbit view of every kit asset. ?view=<row> frames one row, ?t=<s> freezes time, ?low = phone seg.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as mat from './src/kit/mat.js';
+import * as human from './src/kit/human.js';
+import * as crowdK from './src/kit/crowd.js';
+import * as horseK from './src/kit/horse.js';
+import * as cover from './src/kit/cover.js';
+import * as fx from './src/kit/fx.js';
+import * as props from './src/kit/props.js';
+import * as tex from './src/kit/tex.js';
+import * as geo from './src/kit/geo.js';
+
+const Q = new URLSearchParams(location.search);
+const LOWQ = Q.has('low') || human.LOW;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.info.autoReset = false;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(Q.has('night') ? '#0b1428' : '#9fb8d4');
+scene.fog = new THREE.Fog(scene.background, 80, 220);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 400);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+const hemi = new THREE.HemisphereLight('#dfe8f5', '#6b5a40', 1.1); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff1dc', 2.4); sun.position.set(-20, 30, 25); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, far: 120 }); scene.add(sun, sun.target);
+if (Q.has('night')) { mat.U.night.value = 1; hemi.intensity = 0.25; sun.intensity = 0.3; }
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#8a8a6a', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const VIEWS = {}; const tickers = [];
+const addView = (name, pos, tgt) => { VIEWS[name] = { pos: new THREE.Vector3(...pos), tgt: new THREE.Vector3(...tgt) }; };
+const SEG = LOWQ ? 5 : 10;
+
+// ---- row 1: people — six cultures × (m, f) idle + greeting, plus neutral
+const IDS = ['weiwuer', 'menggu', 'han', 'hui', 'zang', 'man', 'neutral'];
+const GREET = { weiwuer: 'heart', menggu: 'hand-chest-bow', han: 'gongshou', hui: 'heart', zang: 'khata', man: 'bow', neutral: 'wave' };
+const people = [];
+let tris = 0;
+IDS.forEach((id, ci) => ['m', 'f'].forEach((sex, si) => {
+  for (let v = 0; v < 2; v++) {
+    const P = human.buildPerson(id, { sex, variant: v, seg: SEG });
+    P.mesh.position.set((ci - 3) * 2.6 + si * 1.1 - 0.55, 0, -v * 2.2);
+    P.mesh.rotation.y = 0;
+    scene.add(P.mesh);
+    tris += P.mesh.geometry.index ? P.mesh.geometry.index.count / 3 : 0;
+    people.push({ P, anim: v ? GREET[id] : 'idle', ph: ci + si });
+  }
+}));
+const perPerson = Math.round(tris / people.length);
+addView('people', [0, 2.6, 14], [0, 1.0, -1]);
+IDS.forEach((id, ci) => addView('p-' + id, [(ci - 3) * 2.6, 1.55, 3.0], [(ci - 3) * 2.6, 1.15, -0.5]));
+addView('faces', [-6.8, 1.6, 3.2], [-6.8, 1.45, 0]);
+tickers.push((t) => people.forEach((p) => human.pose(p.P.B, p.anim, t % 6, { ph: p.ph })));
+
+// ---- row 2: crowd of 60 cycling every built-in anim
+const CIDS = ['weiwuer', 'menggu', 'han', 'hui', 'zang', 'man'];
+const members = [];
+for (let i = 0; i < 60; i++) members.push({ id: CIDS[i % 6], sex: (i >> 1) % 2 ? 'f' : 'm', variant: (i / 12) | 0, item: i % 9 === 4 ? crowdK.ITEMS[(i / 9) % 8 | 0] : undefined });
+const crowd = crowdK.createCrowd({ members, maxCount: 60, castShadow: true, seed: 3, seg: LOWQ ? 5 : 7,
+  anims: { sway: 'float s = sin(t*TAU*0.5); p.e[J_HIPS].y = 0.3*s*amp; p.e[J_ARM_L].z = 0.6 + 0.4*s; p.e[J_ARM_R].z = -0.6 + 0.4*s; p.e[J_HEAD].z = -0.1*s;' } });
+const CNAMES = crowd.ANIM_NAMES;
+for (let i = 0; i < 60; i++) crowd.set(i, { x: (i % 12 - 5.5) * 1.3, y: 0, z: -14 - ((i / 12) | 0) * 1.6, heading: 0, anim: CNAMES[i % CNAMES.length] });
+scene.add(crowd.mesh);
+addView('crowd', [0, 4.5, 2], [0, 0.8, -17]);
+addView('crowd-close', [0, 1.7, -9.5], [0, 1.0, -15]);
+tickers.push((t) => crowd.update(t));
+
+// ---- later rows are added by the other kit modules (see below)
+const extra = ['crowd anims by column: ' + CNAMES.slice(0, 12).join(' ')];
+
+// ---- row 3: horses WALK / CANTER / GALLOP with buildPerson riders (on the spot)
+const gaits = [['walk', horseK.WALK, 0.9, horseK.RIDE.walk, 'bay'], ['canter', horseK.CANTER, 1.6, horseK.RIDE.canter, 'grey'], ['gallop', horseK.GALLOP, 2.1, horseK.RIDE.gallop, 'black']];
+const horses = gaits.map(([name, gait, rate, ride, coat], i) => {
+  const H = horseK.buildHorse({ ...horseK.COATS[coat], seg: LOWQ ? 6 : 10 });
+  const P = human.buildPerson(['menggu', 'zang', 'menggu'][i], { sex: i === 1 ? 'f' : 'm', variant: i, seg: LOWQ ? 6 : 9 });
+  horseK.attachRider(H, P);
+  H.group.position.set(-6 + i * 4.5, 0, -30); H.group.rotation.y = -Math.PI / 2 + 0.5; scene.add(H.group);
+  return { H, P, gait, rate, ride };
+});
+addView('horses', [0, 2.6, -22], [0, 1.1, -30]);
+tickers.push((t) => horses.forEach((h, i) => { horseK.poseHorse(h.H, t * h.rate, h.gait, t, 1, i); horseK.poseRider(h.H, h.P.B, h.ride); }));
+
+// ---- row 4: trees (near + far) and cover
+const kinds = cover.TREE_KINDS;
+kinds.forEach((kind, i) => {
+  const x = -28 + i * 7;
+  scene.add(cover.createTrees({ kind, points: [{ x, z: -50, s: 1 }], castShadow: true }).mesh);
+  scene.add(cover.createTrees({ kind, points: [{ x, z: -62, s: 1 }], low: true }).mesh);
+  scene.add(cover.createTrees({ kind, points: [{ x, z: -74, s: 1 }], far: true }).mesh);
+});
+const g1 = cover.createGrass({ center: { x: -16, z: -40 }, r: 6, count: LOWQ ? 1500 : 4000 });
+const f1 = cover.createFlowers({ center: { x: 0, z: -40 }, r: 6, count: 500 });
+const r1 = cover.createRocks({ center: { x: 15, z: -40 }, r: 6, count: 30, castShadow: true });
+scene.add(g1.mesh, f1.mesh, r1.mesh);
+const tg = cover.treeGeometry('pine'), tl = cover.treeGeometry('pine', { low: true }), tf = cover.treeGeometry('pine', { far: true });
+const trisOf = (k, o) => { const g = cover.treeGeometry(k, o); return (g.index ? g.index.count : g.attributes.position.count) / 3; };
+extra.push(`tree tris (pine) near/low/far ${trisOf('pine', {})}/${trisOf('pine', { low: true })}/${trisOf('pine', { far: true })}`);
+extra.push('near ' + kinds.map((k) => k + ':' + trisOf(k, {})).join(' '));
+extra.push('far ' + kinds.map((k) => k + ':' + trisOf(k, { far: true })).join(' '));
+addView('trees', [0, 9, -18], [0, 5, -58]);
+addView('cover', [0, 4, -28], [0, 0.4, -40]);
+
+
+// ---- geo helpers: scatter + instanced stones, a Batch-merged hut with mat.night windows
+const pts = geo.scatter({ center: { x: 28, z: -40 }, r: 6, n: 40, minDist: 1.1, seed: 4 });
+scene.add(geo.instanced(new THREE.DodecahedronGeometry(0.18, 0), mat.std('#9a917f', 0.9), pts.map((p) => ({ x: 28 + p.x, y: 0.08, z: -40 + p.z, ry: p.ry, s: p.s })), { castShadow: true }));
+const hut = new geo.Batch().add(new THREE.BoxGeometry(3, 2.2, 2.4), '#C8A27A', geo.TM(0, 1.1, 0)).add(new THREE.ConeGeometry(2.4, 1.2, 4), '#5A3825', geo.TM(0, 2.8, 0, 0, Math.PI / 4, 0));
+const hm = hut.mesh(mat.vc(), true, true); hm.position.set(36, 0, -40); scene.add(hm);
+const wins = new geo.Batch().add(new THREE.PlaneGeometry(0.6, 0.6), '#ffd08a', geo.TM(-0.7, 1.3, 1.21)).add(new THREE.PlaneGeometry(0.6, 0.6), '#ffd08a', geo.TM(0.7, 1.3, 1.21));
+const wm = wins.mesh(mat.night(mat.vc(0.8), { emissive: 'vertex', k: 1.4 })); wm.position.copy(hm.position); scene.add(wm);
+addView('geo', [32, 3.5, -30], [32, 1, -40]);
+
+// ---- row 5: foods, instruments, lanterns (on little plinths)
+const plinth = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat.std('#d8cfc0', 0.9));
+props.FOODS.forEach((k, i) => { const m = props.food(k); m.position.set(-2.5 + i, 1.05, 8); m.scale.setScalar(3); scene.add(m); const p = plinth.clone(); p.position.set(-2.5 + i, 0.5, 8); p.scale.set(0.8, 1, 0.8); scene.add(p); });
+addView('foods', [0, 2.2, 11.5], [0, 1.05, 8]);
+props.INSTRUMENTS.forEach((k, i) => { const m = props.asMesh(props.instrument(k)); m.position.set(-8.25 + i * 1.5, 1.0, 30); if (['dutar', 'dranyen'].includes(k)) { m.rotation.x = -Math.PI / 2; m.position.y = 0.5; } if (k === 'dungchen') { m.rotation.y = Math.PI / 2; m.position.set(-3, 0.3, 33.5); } if (k === 'gong' || k === 'handdrum' || k === 'bajiaogu') m.position.y = 1.4; m.castShadow = true; scene.add(m); });
+addView('instruments', [0, 2.2, 40], [0, 1.0, 30]);
+props.LANTERNS.forEach((k, i) => { for (let j = 0; j < 3; j++) { const m = new THREE.Mesh(props.lantern(k), props.lanternMat()); m.position.set(-3 + i * 3 + j * 0.9, 3.2, 48); scene.add(m); const hl = fx.halo('#ffb35c', 1.6); hl.position.set(m.position.x, 2.85, 48); scene.add(hl); } });
+addView('lanterns', [0, 2.6, 54], [0, 2.8, 48]);
+
+
+// ---- night windows (mat.night) next to the lanterns
+[['man-lattice', '#ffb760'], ['han-lattice', '#ffc070'], ['zang-window', '#ffb35c']].forEach(([n, c], i) => {
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), mat.night(new THREE.MeshStandardMaterial({ map: tex.get(n, 256), roughness: 0.9 }), { emissive: c, k: 0.9 }));
+  w.position.set(6 + i * 1.5, 1.2, 48); scene.add(w);
+});
+// ---- traveller morph: neutral → weiwuer cross-dissolve with sparkles (mat.dissolvable + human.copyPose)
+const mA = human.buildPerson('neutral', { seg: SEG }), mB = human.buildPerson('weiwuer', { seg: SEG });
+const dA = mat.dissolvable(mat.rig()), dB = mat.dissolvable(mat.rig()); dB.uniforms.uInvert.value = 1;
+mA.mesh.material = dA.material; mB.mesh.material = dB.material;
+for (const m of [mA, mB]) { m.mesh.position.set(12, 0, 0); scene.add(m.mesh); }
+const nb = props.food('naan'); mB.hands.L.add(nb);
+const msp = fx.sparkle(scene); let lastK = -1;
+tickers.push((t) => { const k = THREE.MathUtils.clamp(((t % 4) - 1) / 1.2, 0, 1); dA.uniforms.uDissolve.value = k; dB.uniforms.uDissolve.value = k;
+  human.pose(mA.B, 'walk', t); human.copyPose(mA.B, mB.B); mA.mesh.visible = k < 1; mB.mesh.visible = k > 0;
+  if (k > 0 && lastK === 0) msp.burst(new THREE.Vector3(12, 1.1, 0), '#ffd27a', 40); lastK = k; msp.update(t); });
+addView('morph', [12, 1.5, 3.2], [12, 1.0, 0]);
+
+// ---- row 6: fx — smoke, steam, sparkle bursts, prayer flags, khata
+const sm = fx.smoke({}); sm.points.position.set(-6, 0.5, 66); scene.add(sm.points);
+const st = fx.steam({}); st.points.position.set(-3, 1.0, 66); scene.add(st.points);
+const sp = fx.sparkle(scene); tickers.push((t) => { sm.update(t); st.update(t); sp.update(t); });
+let nextBurst = 0; tickers.push((t) => { if (t > nextBurst) { sp.burst(new THREE.Vector3(1, 1.5, 66), ['#ffd27a', '#B3122E', '#2FA4B5'][(t | 0) % 3], 40); nextBurst = t + 1.2; } });
+const flags = fx.clothStrips({ anchors: fx.ropeAnchors([3, 4, 64], [9, 1.5, 68], 14, 0.5), colors: ['#1F4E8C', '#f4f2ee', '#B8332B', '#2E7D4F', '#E8B90C'], length: 0.45, width: 0.3 });
+const khata = fx.clothStrips({ anchors: [[-1, 2.2, 68], [-0.6, 2.2, 68], [-0.2, 2.2, 68]], colors: ['#f6f4ee'], length: 1.2, width: 0.25 });
+scene.add(flags.mesh, khata.mesh);
+const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 4), mat.std('#6b4a2e')); pole.position.set(3, 2, 64); scene.add(pole);
+addView('fx', [0, 3, 74], [1, 1.8, 66]);
+
+// ---- row 7: textures
+tex.NAMES.forEach((n, i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: tex.get(n, LOWQ ? 256 : 512) })); m.position.set(-10.5 + (i % 12) * 1.9, 3.3 - ((i / 12) | 0) * 1.9, 90); scene.add(m); });
+addView('textures', [0, 2.3, 112], [0, 2.3, 90]);
+
+
+const nav = document.getElementById('nav');
+for (const k of Object.keys(VIEWS)) { const b = document.createElement('button'); b.textContent = k; b.onclick = () => go(k); nav.appendChild(b); }
+function go(k) { const v = VIEWS[k]; if (!v) return; camera.position.copy(v.pos); controls.target.copy(v.tgt); controls.update(); }
+go(Q.get('view') || 'people');
+
+const info = document.getElementById('info');
+const clock = new THREE.Clock(); const T0 = Q.has('t') ? +Q.get('t') : null;
+let frames = 0, fpsT = 0, fps = 0;
+function frame() {
+  const dt = clock.getDelta(), t = T0 ?? clock.elapsedTime;
+  mat.U.time.value = t;
+  for (const f of tickers) f(t, dt);
+  controls.update();
+  renderer.info.reset();
+  renderer.render(scene, camera);
+  frames++; fpsT += dt; if (fpsT > 1) { fps = frames / fpsT; frames = 0; fpsT = 0; }
+  info.textContent = `calls ${renderer.info.render.calls}  tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k  fps ${fps.toFixed(0)}\nperson ${perPerson} tris (seg ${SEG})  crowd ${Math.round(crowd.trisPerPerson)} tris/person\n${extra.join('\n')}`;
+  window.__ready = true;
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+window.__go = go;
+frame();
+</script>
+</body>
+</html>
