@@ -39,7 +39,8 @@ export function createAudio() {
     hub._bus.master = master;
     for (const n of ['beds', 'ambience', 'music', 'ceremony']) { const g = ctx.createGain(); g.gain.value = n === 'beds' ? 0.55 : 1; g.connect(master); hub._bus[n] = g; }
     hub.unlocked = true;
-    hub._beds = makeBeds(ctx, hub._bus.beds);
+    // biome noise beds (wind/water/cold/crowd) are off: the user asked for soft music only (makeBeds kept for reference)
+    hub._beds = null;
     for (const [id, a] of hub._amb) startAmb(id, a);
     const cbs = hub._cbs; hub._cbs = [];
     for (const cb of cbs) { try { cb(ctx); } catch (e) { console.warn('[audio] onUnlock callback failed', e); } }
@@ -74,13 +75,16 @@ export function createAudio() {
 
     const t = hub.ctx.currentTime, want = { wind: 0, water: 0, cold: 0, crowd: 0 };
     for (const id in biomeW) { const m = BED_OF[biomeOf(id)] || BED_OF.wild; for (const k in m) want[k] += m[k] * biomeW[id]; }
-    for (const k of BED_KINDS) hub._beds[k].gain.setTargetAtTime(Math.min(1, want[k]) * 0.5, t, 0.6);
+    if (hub._beds) for (const k of BED_KINDS) hub._beds[k].gain.setTargetAtTime(Math.min(1, want[k]) * 0.5, t, 0.6);
     for (const [id, a] of hub._amb) {
       const lv = levels[id] || 0;
       if (a.gain) a.gain.gain.setTargetAtTime(lv, t, 0.5);
       if (a.inst && a.inst.update) { try { a.inst.update(lv); } catch (e) { /* keep going */ } }
     }
-    if (hub.music && hub.music.ambient) for (const id in levels) {
+    // a region with its own music ambience (menggu) covers the area: no extra phrases on top of it
+    let covered = false;
+    for (const [id, a] of hub._amb) if (a.music && (levels[id] || 0) > 0.3) covered = true;
+    if (!covered && hub.music && hub.music.ambient) for (const id in levels) {
       const a = hub._amb.get(id);
       if (a && a.music) continue;
       try { hub.music.ambient(id, levels[id]); } catch (e) { /* stub-safe */ }

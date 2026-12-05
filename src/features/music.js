@@ -301,10 +301,10 @@ export function createMusic(hub) {
     if (now < nextAt) return;
     let best = null, bl = 0.55;
     for (const k in lv) if (lv[k] > bl) { bl = lv[k]; best = k; }
-    if (!best) { nextAt = now + 2; return; }
-    const cid = REGION_ORDER.includes(best) ? best : REGION_ORDER[Math.floor(Math.random() * 6)];
-    nextAt = now + 9 + Math.random() * 7;
-    phrase(cid, now + 0.1, 0.55 * bl);
+    // soft music everywhere (no noise beds any more): between regions a random culture's phrase, quieter
+    const cid = best && REGION_ORDER.includes(best) ? best : REGION_ORDER[Math.floor(Math.random() * 6)];
+    nextAt = now + 5 + Math.random() * 4;
+    phrase(cid, now + 0.1, best ? 0.55 * bl : 0.3);
   }
   /** A short sparse phrase of a culture's lead voice (exploring). */
   function phrase(id, t, g = 0.5) {

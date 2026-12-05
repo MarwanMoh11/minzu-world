@@ -3,6 +3,8 @@
 // distant gallop when the race is on screen · campfire crackle at night.
 // Starts only from a user gesture (sound button); iOS-safe resume.
 
+// soft music only (user request): wind, gallop and campfire are silenced and not scheduled
+const MUSIC_ONLY = true;
 const F3 = 174.61;
 const PENTA = [0, 2, 4, 7, 9]; // F G A C D
 const noteHz = (i) => F3 * Math.pow(2, (PENTA[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5)) / 12);
@@ -61,7 +63,7 @@ export class Ambience {
 
     // wind: two independently gusting channels
     const nb = this.pink = this._noise(4);
-    this.windG = ctx.createGain(); this.windG.gain.value = 1; this.windG.connect(master);
+    this.windG = ctx.createGain(); this.windG.gain.value = 0; this.windG.connect(master);
     [[-0.75, 420, 0.055], [0.75, 620, 0.083]].forEach(([pan, f, rate]) => {
       const src = ctx.createBufferSource(); src.buffer = nb; src.loop = true; src.playbackRate.value = pan < 0 ? 1 : 0.93;
       const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 0.9;
@@ -192,9 +194,9 @@ export class Ambience {
     if (now >= this.nextPhrase) {
       const throat = this.st.night > 0.6 && Math.random() < 0.4;
       const len = throat ? this._khoomeiPhrase(now + 0.1) : this._bowPhrase(now + 0.1);
-      this.nextPhrase = now + len + 14 + Math.random() * 16;
+      this.nextPhrase = now + len + (MUSIC_ONLY ? 5 + Math.random() * 5 : 14 + Math.random() * 16);
     }
-    if (this.st.race > 0.02) {
+    if (!MUSIC_ONLY && this.st.race > 0.02) {
       if (this.nextHoof < now) this.nextHoof = now + 0.05;
       while (this.nextHoof < ahead) { // gallop: three-beat stride, two horses slightly out of phase
         for (const [off, horse] of [[0, 0], [0.085, 0], [0.19, 0], [0.13, 1], [0.215, 1], [0.32, 1]]) {
@@ -205,7 +207,7 @@ export class Ambience {
         this.nextHoof += 0.42 + Math.random() * 0.03;
       }
     }
-    if (this.st.fire > 0.02) {
+    if (!MUSIC_ONLY && this.st.fire > 0.02) {
       if (this.nextPop < now) this.nextPop = now;
       while (this.nextPop < ahead) {
         const s = ctx.createBufferSource(); s.buffer = this.pop; s.playbackRate.value = 0.6 + Math.random() * 1.2;
@@ -222,9 +224,9 @@ export class Ambience {
     this.st.night = night; this.st.race = race; this.st.fireRaw = fire; this.st.fire = fire * night;
     if (!this.ctx || !this.on) return;
     const t = this.ctx.currentTime, a = this.applied;
-    if (Math.abs(a.race - race) > 0.03) { a.race = race; this.hoofG.gain.setTargetAtTime(race * 0.55, t, 0.4); }
-    if (Math.abs(a.fire - this.st.fire) > 0.03) { a.fire = this.st.fire; this.fireG.gain.setTargetAtTime(this.st.fire * 0.5, t, 0.6); }
-    if (Math.abs(a.night - night) > 0.05) { a.night = night; this.windG.gain.setTargetAtTime(1 - night * 0.35, t, 1); }
+    if (Math.abs(a.race - race) > 0.03) { a.race = race; this.hoofG.gain.setTargetAtTime(MUSIC_ONLY ? 0 : race * 0.55, t, 0.4); }
+    if (Math.abs(a.fire - this.st.fire) > 0.03) { a.fire = this.st.fire; this.fireG.gain.setTargetAtTime(MUSIC_ONLY ? 0 : this.st.fire * 0.5, t, 0.6); }
+    if (Math.abs(a.night - night) > 0.05) { a.night = night; this.windG.gain.setTargetAtTime(MUSIC_ONLY ? 0 : 1 - night * 0.35, t, 1); }
   }
   setPan(p) { if (this.hoofPan) this.hoofPan.pan.value = Math.max(-0.8, Math.min(0.8, p)); }
 
