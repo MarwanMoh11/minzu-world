@@ -41,8 +41,16 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
   if (ids.includes('stub')) contents.stub = contents.market;
 
   // frame-sliced idle: yields to the next frame once ~6 ms of work has been done in this one
-  let sliceStart = performance.now();
-  const idle = () => (performance.now() - sliceStart < 6 ? Promise.resolve() : new Promise((r) => requestAnimationFrame(() => { sliceStart = performance.now(); r(); })));
+  // phones: ≤ 4 ms per frame (Safari has no requestIdleCallback; the frame itself needs the rest of the 16.7 ms)
+  const SLICE = MOBILE ? 4 : 6;
+  let sliceStart = performance.now(), building = 0;
+  const prof = window.__prof || null;
+  const idle = () => {
+    const t = performance.now();
+    if (t - sliceStart < SLICE) return Promise.resolve();
+    if (prof) prof.build(t - Math.max(sliceStart, prof.lastEnd));
+    return new Promise((r) => requestAnimationFrame(() => { sliceStart = performance.now(); r(); }));
+  };
 
   function makeCtx(id) {
     const L = layoutOf(id), c = new THREE.Vector3(L.center[0], 0, L.center[1]);
@@ -59,6 +67,27 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
       far: null, farTried: false, inst: null, state: 'none', promise: null,
       shown: false, pinned: false, hiddenAt: 0, wantUntil: 0, failed: null, dist: 1e9, want: false, forced: false,
     };
+  }
+
+  // ---------------------------------------------------------------- prewarm (engine/warm.js)
+  // A region with lights of its own (desktop 蒙古: the camp fire) changes every lit shader's key while it is shown. Its light set
+  // is kept as a hidden stand-in (same light types / count; three keys on counts only), and everything built — before or
+  // after it — is also warmed under those lights, so showing it never relinks the visible world.
+  const litProxies = new Map(); // region id → hidden Group of light clones
+  async function warmAll(root, selfId = null) {
+    if (!app.warm) return;
+    await app.warm(root);
+    for (const [lid, P] of litProxies) if (lid !== selfId) await app.warm(root, { lights: P });
+  }
+  async function warmRegion(id, g) {
+    await warmAll(g, id);
+    if (litProxies.has(id)) return;
+    const ls = []; for (const c of g.children) c.traverseVisible((o) => { if (o.isLight) ls.push(o); }); // lights it really shows (phones: none)
+    if (!ls.length) return;
+    const P = new THREE.Group(); P.name = `lights-${id}`; P.visible = false;
+    for (const l of ls) { const c = l.clone(false); c.intensity = 0; P.add(c); }
+    scene.add(P); litProxies.set(id, P);
+    if (app.warm) await app.warm(scene, { lights: P, skip: g });
   }
 
   /** Dynamic import of a region module (+ kit) on first need → module or null. */
@@ -81,8 +110,11 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     try {
       const f = mod.createFar(e.ctx);
       if (f && f.group) {
-        f.group.position.copy(e.center); f.group.name = `far-${id}`; f.group.visible = !e.shown;
-        scene.add(f.group); e.far = f;
+        // hidden until drawn once off-screen (engine/warm.js), then shown: no shader link on a visible frame
+        f.group.position.copy(e.center); f.group.name = `far-${id}`; f.group.visible = false;
+        scene.add(f.group);
+        await warmAll(f.group);
+        f.group.visible = !e.shown; e.far = f;
         if (api.onFar) api.onFar(id, f.group);
       }
     } catch (err) { console.warn(`[regions] ${id}.createFar failed`, err); }
@@ -100,7 +132,7 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     const e = R[id];
     if (!e || e.failed) return Promise.resolve(null);
     if (e.promise) return e.promise;
-    e.state = 'loading';
+    e.state = 'loading'; building++;
     e.promise = (async () => {
       try {
         const mod = await loadModule(id);
@@ -119,14 +151,16 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
           e.cs = await groundRegion(inst.group, { heightAt, extent: e.L.R + 8, sunDir: U.sunDir.value, contact: MOBILE || app.tier() === 0, idle });
           if (e.shown) useContact(e);
         } catch (err) { console.warn(`[regions] ${id} ground pass failed`, err); }
-        e.inst = inst; e.state = 'ready';
+        // drawn once off-screen before it can be shown (time-sliced; the far proxy stays until then)
+        await warmRegion(id, inst.group);
+        e.inst = inst; e.state = 'ready'; e.hiddenAt = performance.now(); // a never-shown build still gets its full disposeAfter
         app.picking && app.picking.addRegion(id, inst);
         return inst;
       } catch (err) {
         console.warn(`[regions] ${id}.create failed`, err);
         e.failed = e.failed || 'create'; e.state = 'failed'; e.promise = null;
         return null;
-      }
+      } finally { building--; }
     })();
     return e.promise;
   }
@@ -157,6 +191,7 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     if (e.shown === on) return;
     e.shown = on;
     if (on) useContact(e); else dropContact(e);
+    if (on && prof) prof.regionShown(e.id);
     if (e.inst) e.inst.group.visible = on;
     if (e.far) e.far.group.visible = !on;
     if (!on) e.hiddenAt = performance.now();
@@ -202,6 +237,11 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
   const view = { lod: 1, camDist: 0, camLocal };
   const near = (k) => (MOBILE ? LOD[k].phone : LOD[k].desk);
   const maxFull = MOBILE ? LOD.maxFull.phone : LOD.maxFull.desk;
+  // PERF-IOS: alive (built) regions = the maxFull shown + ONE prefetched neighbour, nearest first. Before, every region within
+  // preload range was built, and the ones the maxFull cap kept hidden were disposed at once and rebuilt the next frame — an
+  // endless build / upload / dispose loop at the phone market home (汉 / 回 / 藏 all within 170 m, maxFull 1).
+  const keep = maxFull + 1;
+  const rank = (e) => { let r = 0; for (let i = 0; i < list.length; i++) { const o = list[i]; if (o !== e && o.id !== MARKET_ID && !o.failed && o.dist < e.dist) r++; } return r; };
   const list = ids.filter((id) => id !== 'stub' || solo === 'stub').map((id) => R[id]);
   const cand = [];
   const byDist = (a, b) => (a.forced ? -1e6 : 0) + a.dist - ((b.forced ? -1e6 : 0) + b.dist);
@@ -210,15 +250,15 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     const cp = camera.position, now = performance.now(), high = cp.y > LOD.overviewAltitude || overview;
     cand.length = 0;
     let pinnedN = 0, alive = 0;
+    for (let i = 0; i < list.length; i++) { const e = list[i]; e.dist = Math.hypot(cp.x - e.center.x, cp.z - e.center.z) - e.L.R; }
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
-      e.dist = Math.hypot(cp.x - e.center.x, cp.z - e.center.z) - e.L.R;
       if (solo && e.id !== solo) { e.want = false; continue; }
       e.forced = !!(e.pinned || e.wantUntil > now || solo === e.id);
       if (e.id === MARKET_ID) e.want = e.dist < 200 - e.L.R;
       else e.want = e.forced || (e.shown ? e.dist < near('hide') : e.dist < near('show'));
       if (high && solo !== e.id) e.want = false;
-      if ((e.forced || e.dist < near('preload')) && !e.inst && !e.promise && !e.failed) load(e.id);
+      if ((e.forced || (e.dist < near('preload') && (e.id === MARKET_ID || rank(e) < keep))) && !e.inst && !e.promise && !e.failed) load(e.id);
       if (e.want && e.id !== MARKET_ID) { if (e.pinned) pinnedN++; else cand.push(e); }
       if (e.inst && e.id !== MARKET_ID) alive++;
     }
@@ -227,7 +267,7 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       setShown(e, !!(e.want && e.inst));
-      if (e.inst && !e.shown && !e.pinned && e.id !== MARKET_ID && now - e.hiddenAt > LOD.disposeAfter * 1000 && alive > maxFull) { dispose(e); alive--; }
+      if (e.inst && !e.shown && !e.forced && e.id !== MARKET_ID && now - e.hiddenAt > LOD.disposeAfter * 1000 && alive > keep && rank(e) >= keep) { dispose(e); alive--; }
     }
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
@@ -251,6 +291,8 @@ export async function createRegions(app, { solo = null, extra = [] } = {}) {
 
   const api = {
     ids, update, setTier, load, warm, loadModule, onFar: null,
+    /** a region build is running (its frames are deliberate background work, not evidence for the governor) */
+    building: () => building > 0,
     /** Dispose a full region now (tests / memory checks); it rebuilds on demand. */
     unload: (id) => { const e = R[id]; if (e && e.inst && !e.pinned && id !== MARKET_ID) { setShown(e, false); dispose(e); } },
     layout: layoutOf,

@@ -11,6 +11,23 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;600&family=Noto+Sans:ital,wght@0,400;0,500;1,400&family=Noto+Sans+SC:wght@400;500&family=Noto+Serif+SC:wght@600;900&display=swap" rel="stylesheet">
+<!-- PERF-IOS: no module waterfall on cellular (three minified: 0.7 MB instead of 1.3 MB) -->
+<link rel="modulepreload" href="https://unpkg.com/three@0.170.0/build/three.module.min.js" crossorigin>
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="src/contracts.js">
+<link rel="modulepreload" href="src/i18n.js">
+<link rel="modulepreload" href="src/engine/world.js">
+<link rel="modulepreload" href="src/engine/sky.js">
+<link rel="modulepreload" href="src/engine/perf.js">
+<link rel="modulepreload" href="src/engine/audio.js">
+<link rel="modulepreload" href="src/engine/camera.js">
+<link rel="modulepreload" href="src/engine/regions.js">
+<link rel="modulepreload" href="src/engine/picking.js">
+<link rel="modulepreload" href="src/engine/ui.js">
+<link rel="modulepreload" href="src/engine/prof.js">
+<link rel="modulepreload" href="src/engine/warm.js">
+<link rel="modulepreload" href="src/engine/ground.js">
+<link rel="modulepreload" href="src/engine/intro.js">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/ceremony.css">
 <link rel="stylesheet" href="css/journey.css">
@@ -18,7 +35,7 @@
 <link rel="stylesheet" href="css/tour.css">
 <script type="importmap">
 { "imports": {
-  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.min.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
 } }
 </script>
