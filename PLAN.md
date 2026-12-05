@@ -245,3 +245,8 @@ Machine sharing: W2 runs nine agents; headless renders go through `tools/world/w
 4. Intro = fast continuous fly-through of the six centrepieces (~25 s, skippable) ending with «开始探索 · ابدأ الاستكشاف».
 5. New dock button 导览 · جولة: guided tour of every hotspot, grouped by culture, auto-advancing.
 6. Wave 4 brief and file ownership: `briefs/wave4.md`.
+
+## 17. Lead decisions (2026-12-06, performance) — supersede §3.1 where they conflict
+- One quality profile per session: phones stay tier 0 (no shadow map, blobs + contact masks); only DPR adapts, at natural cuts, with hysteresis (src/engine/perf.js). `DPR.upAboveFps/upHoldSec/tierDownBelowFps` in contracts.js are unused.
+- Every region/proxy/core is drawn once off-screen before it can appear (src/engine/warm.js); the loader prewarms core, proxies and the intro's first cultures (cap 10 s phones / 8 s desk; lifts at once when a festival is running).
+- Frame time from the rAF timestamp; steady 60 or clean 30. Probe: `?debug&prof`. Owner confirmed on iPhone 17 Pro Max: "Performance is perfect".
